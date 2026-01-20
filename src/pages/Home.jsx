@@ -26,19 +26,19 @@ const Home = () => {
         <div className="container mx-auto px-4 py-16 md:py-24 relative z-10">
           <div className="max-w-4xl mx-auto text-center">
             <h1 className="text-4xl md:text-6xl font-extrabold mb-6 leading-tight animate-slide-up">
-              Stock Your <span className="text-accent-400">Desk</span>
+              Upgrade Your <span className="text-accent-400">Setup</span>
               <br />
-              With Stationery Essentials
+              With Tech Essentials
             </h1>
             
             <p className="text-xl md:text-2xl mb-8 text-white/90 animate-slide-up">
-              Pens, notebooks, and tools for every workspace
+              Laptops, audio, and gadgets for every workspace
             </p>
             
             <div className="flex flex-col sm:flex-row gap-4 justify-center items-center mb-8 animate-slide-up">
               <div className="text-sm">
-                <div className="font-bold text-lg">Stationery staples for every desk</div>
-                <div className="text-white/80">Pens, paper, and organizers</div>
+                <div className="font-bold text-lg">Tech essentials for every desk</div>
+                <div className="text-white/80">Laptops, audio, and accessories</div>
               </div>
             </div>
 
@@ -103,7 +103,7 @@ const Home = () => {
                   <span className="text-danger-500">⚡</span>
                   Featured Picks
                 </h2>
-                <p className="text-gray-600 mt-1">Handpicked stationery essentials</p>
+                <p className="text-gray-600 mt-1">Handpicked tech essentials</p>
               </div>
             </div>
           </div>

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 const Profile = () => {
   const user = {
     name: 'Guest',
-    email: 'guest@paperline.test',
+    email: 'guest@techbuy.test',
     joinedDate: new Date().toISOString()
   };
 
@@ -43,9 +43,9 @@ const Profile = () => {
 
           {/* Premium Membership */}
           <div className="bg-gradient-to-br from-accent to-yellow-500 rounded-lg shadow-md p-6 text-gray-800">
-            <h2 className="text-2xl font-bold mb-4">⭐ Stationery Saver Club</h2>
+            <h2 className="text-2xl font-bold mb-4">⭐ Tech Insider Club</h2>
             <p className="text-sm mb-4">
-              You're currently on our Saver plan
+              You're currently on our Insider plan
             </p>
             <div className="bg-white bg-opacity-50 rounded-lg p-4 mb-4">
               <p className="text-lg font-bold">$9.99/month</p>

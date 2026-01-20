@@ -42,9 +42,9 @@ const Header = () => {
               </div>
               <div>
                 <span className="text-2xl font-bold bg-gradient-to-r from-primary-500 to-primary-600 bg-clip-text text-transparent">
-                  Paperline
+                  TechBuy
                 </span>
-                <div className="text-xs text-gray-500 -mt-1">Everyday stationery, curated</div>
+                <div className="text-xs text-gray-500 -mt-1">Modern tech essentials, curated</div>
               </div>
             </Link>
 

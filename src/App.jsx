@@ -39,9 +39,9 @@ function App() {
               <div className="container mx-auto px-4">
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
                   <div>
-                    <h3 className="text-lg font-bold mb-4">Paperline</h3>
+                    <h3 className="text-lg font-bold mb-4">TechBuy</h3>
                     <p className="text-sm text-gray-400">
-                      Everyday stationery for work, school, and home.
+                      Modern tech essentials for work, home, and play.
                     </p>
                   </div>
                   <div>
@@ -82,7 +82,7 @@ function App() {
                   </div>
                 </div>
                 <div className="border-t border-gray-700 mt-8 pt-8 text-center text-sm text-gray-400">
-                  <p>&copy; 2024 Paperline. All rights reserved.</p>
+                  <p>&copy; 2024 TechBuy. All rights reserved.</p>
                 </div>
               </div>
             </footer>

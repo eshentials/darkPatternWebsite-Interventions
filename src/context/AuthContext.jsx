@@ -24,7 +24,7 @@ export const AuthProvider = ({ children }) => {
 
     const guestUser = {
       id: 'guest',
-      email: 'guest@paperline.test',
+      email: 'guest@techbuy.test',
       name: 'Guest',
       joinedDate: new Date().toISOString()
     };
