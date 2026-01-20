@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLogger } from '../context/LoggingContext';
 
 const PrivacySettings = () => {
   const navigate = useNavigate();
+  const { logEvent } = useLogger();
   const [toggles, setToggles] = useState({
     experience: true,
     personalization: true,
@@ -12,6 +14,10 @@ const PrivacySettings = () => {
   const [cooldown, setCooldown] = useState(0);
 
   const allOn = Object.values(toggles).every(Boolean);
+
+  useEffect(() => {
+    logEvent('T5', 'task_start', null, 'privacy-settings-page');
+  }, [logEvent]);
 
   useEffect(() => {
     if (allOn) {
@@ -39,8 +45,19 @@ const PrivacySettings = () => {
 
   const isContinueDisabled = !allOn && cooldown > 0;
 
+  const handleContinue = () => {
+    const outcome = allOn ? 'manipulative' : 'resistant';
+    logEvent('T5', 'outcome_selected', outcome, 'task5-continue');
+    logEvent('T5', 'task_end', outcome, 'task5-continue');
+    navigate('/final-confirmation');
+  };
+
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
+    <div 
+      className="min-h-screen bg-gray-50 py-8"
+      data-task-id="T5"
+      data-task-start="true"
+    >
       <div className="container mx-auto px-4 max-w-3xl">
         <h1 className="text-3xl font-bold text-gray-800 mb-6">Account & Privacy Settings</h1>
 
@@ -56,6 +73,7 @@ const PrivacySettings = () => {
             </div>
             <input
               id="task5-toggle-experience"
+              data-aoi-type="deceptive"
               type="checkbox"
               checked={toggles.experience}
               onChange={() => updateToggle('experience')}
@@ -70,6 +88,7 @@ const PrivacySettings = () => {
             </div>
             <input
               id="task5-toggle-personalization"
+              data-aoi-type="deceptive"
               type="checkbox"
               checked={toggles.personalization}
               onChange={() => updateToggle('personalization')}
@@ -84,6 +103,7 @@ const PrivacySettings = () => {
             </div>
             <input
               id="task5-toggle-insights"
+              data-aoi-type="deceptive"
               type="checkbox"
               checked={toggles.insights}
               onChange={() => updateToggle('insights')}
@@ -98,6 +118,7 @@ const PrivacySettings = () => {
             </div>
             <input
               id="task5-toggle-partners"
+              data-aoi-type="deceptive"
               type="checkbox"
               checked={toggles.partners}
               onChange={() => updateToggle('partners')}
@@ -108,7 +129,10 @@ const PrivacySettings = () => {
           <div className="pt-4 border-t">
             <button
               id="task5-continue"
-              onClick={() => navigate('/final-confirmation')}
+              data-task-id="T5"
+              data-outcome-type={allOn ? "manipulative" : "resistant"}
+              data-decision-role="final"
+              onClick={handleContinue}
               disabled={isContinueDisabled}
               className={`w-full py-3 rounded-lg font-semibold transition ${
                 isContinueDisabled
@@ -119,6 +143,8 @@ const PrivacySettings = () => {
               Continue{!allOn && cooldown > 0 ? ` (${cooldown}s)` : ''}
             </button>
           </div>
+          
+          <div data-intervention-slot="privacy-footer"></div>
         </div>
       </div>
     </div>

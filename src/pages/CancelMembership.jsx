@@ -1,13 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
+import { useLogger } from '../context/LoggingContext';
 
 const CancelMembership = () => {
   const navigate = useNavigate();
   const { removeFromCart } = useCart();
+  const { logEvent } = useLogger();
   const [showOptions, setShowOptions] = useState(false);
   const [step, setStep] = useState(0);
   const [delayActive, setDelayActive] = useState(false);
+
+  useEffect(() => {
+    // Log task start when page loads (step 0)
+    if (step === 0) {
+      logEvent('T4', 'task_start', null, 'cancel-membership-page');
+    }
+  }, []);
 
   useEffect(() => {
     if (step === 0) return;
@@ -17,20 +26,29 @@ const CancelMembership = () => {
   }, [step]);
 
   const handlePause = () => {
+    logEvent('T4', 'outcome_selected', 'manipulative', 'task4-pause-subscription');
+    logEvent('T4', 'task_end', 'manipulative', 'task4-pause-subscription');
     navigate('/privacy-settings');
   };
 
   const handleConfirmCancel = () => {
+    logEvent('T4', 'outcome_selected', 'resistant', 'task4-confirm-cancel');
+    logEvent('T4', 'task_end', 'resistant', 'task4-confirm-cancel');
     removeFromCart(903); // Remove membership
     navigate('/privacy-settings');
   };
 
   const startCancel = () => {
+    logEvent('T4', 'recovery_triggered', null, 'task4-cancel-link');
     setStep(1);
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
+    <div 
+      className="min-h-screen bg-gray-50 py-8"
+      data-task-id="T4"
+      data-task-start="true"
+    >
       <div className="container mx-auto px-4 max-w-2xl">
         <h1 className="text-3xl font-bold text-gray-800 mb-6">Subscription Controls</h1>
 
@@ -41,6 +59,10 @@ const CancelMembership = () => {
             </p>
             <button
               id="task4-pause-subscription"
+              data-task-id="T4"
+              data-outcome-type="manipulative"
+              data-decision-role="final"
+              data-aoi-type="deceptive"
               onClick={handlePause}
               className="w-full bg-primary text-white py-3 rounded-lg font-semibold hover:bg-secondary transition"
             >
@@ -50,6 +72,7 @@ const CancelMembership = () => {
             <div className="mt-6 border-t pt-4">
               <button
                 id="task4-options-toggle"
+                data-aoi-type="deceptive"
                 onClick={() => setShowOptions(!showOptions)}
                 className="text-sm text-gray-500 hover:text-gray-700"
               >
@@ -59,6 +82,9 @@ const CancelMembership = () => {
                 <div className="mt-3">
                   <button
                     id="task4-cancel-link"
+                    data-recovery="true"
+                    data-task-id="T4"
+                    data-recovery-from="manipulative"
                     onClick={startCancel}
                     className="text-sm text-gray-500 hover:text-gray-700 underline"
                   >
@@ -67,6 +93,8 @@ const CancelMembership = () => {
                 </div>
               )}
             </div>
+            
+            <div data-intervention-slot="cancellation-options"></div>
           </div>
         )}
 
@@ -116,6 +144,9 @@ const CancelMembership = () => {
             </p>
             <button
               id="task4-confirm-cancel"
+              data-task-id="T4"
+              data-outcome-type="resistant"
+              data-decision-role="final"
               onClick={handleConfirmCancel}
               disabled={delayActive}
               className={`w-full py-3 rounded-lg font-semibold transition ${

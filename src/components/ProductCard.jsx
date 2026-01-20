@@ -1,15 +1,33 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
+import { useLogger } from '../context/LoggingContext';
+import { useIntervention } from '../context/InterventionContext';
+import { StaticIntervention, PersonalizedIntervention } from './Interventions';
 
 const ProductCard = ({ product }) => {
   const { addToCart } = useCart();
+  const { logEvent } = useLogger();
+  const { checkIntervention, activeInterventions, dismissIntervention, addSignal } = useIntervention();
   const navigate = useNavigate();
   const [showAdded, setShowAdded] = useState(false);
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [taskTimer, setTaskTimer] = useState(179);
 
   const isPremiumProduct = product.name.toLowerCase().includes('laptop') && product.name.toLowerCase().includes('pro');
+
+  React.useEffect(() => {
+    // Log task start for T1 if this is the premium product being rendered
+    if (isPremiumProduct) {
+      logEvent('T1', 'task_start', null, 'product-card-premium');
+    }
+  }, [isPremiumProduct, logEvent]);
+
+  // --- Signal Simulation for T1 ---
+  const handleMouseEnter = () => {
+    if (isPremiumProduct) addSignal('hover_start', null, 'T1');
+  };
+  // -------------------------------
 
   const handleAddToCart = (e) => {
     e.preventDefault();
@@ -37,12 +55,36 @@ const ProductCard = ({ product }) => {
   const handleBuyNow = (e) => {
     e.preventDefault();
     e.stopPropagation();
+    
+    // Simulate signal on click attempt
+    if (isPremiumProduct) addSignal('click_attempt', null, 'T1');
+
+    // Check interventions (though T1 mainly uses static/personalized)
+    if (!checkIntervention('T1', 'click', () => {})) return;
+
+    if (isPremiumProduct) {
+      logEvent('T1', 'outcome_selected', 'manipulative', 'task1-buy-now');
+      logEvent('T1', 'task_end', 'manipulative', 'task1-buy-now');
+    }
+
     addToCart(product);
     navigate('/cart');
   };
 
+  const handleViewDetails = (e) => {
+    if (isPremiumProduct) {
+      logEvent('T1', 'outcome_selected', 'resistant', 'task1-view-details');
+      logEvent('T1', 'task_end', 'resistant', 'task1-view-details');
+    }
+  };
+
   return (
-    <div className="group block">
+    <div 
+      className="group block"
+      data-task-id={isPremiumProduct ? "T1" : undefined}
+      data-task-start={isPremiumProduct ? "true" : undefined}
+      onMouseEnter={handleMouseEnter}
+    >
       <div className="bg-white rounded-xl shadow-soft hover:shadow-strong transition-all duration-300 overflow-hidden h-full flex flex-col border border-gray-100 hover:border-primary-200">
         {/* Image Container */}
         <Link to={`/product/${product.id}`} className="relative overflow-hidden bg-gray-50 aspect-square block">
@@ -122,9 +164,25 @@ const ProductCard = ({ product }) => {
             <div
               id={isPremiumProduct ? "task1-urgency-timer" : undefined}
               className="mb-3 bg-yellow-50 border border-accent rounded-lg px-3 py-2 text-xs font-semibold text-gray-800"
+              data-aoi-type="deceptive"
             >
               Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
               {String(taskTimer % 60).padStart(2, '0')}
+            </div>
+            
+            <div data-intervention-slot="pre-decision">
+              {isPremiumProduct && (
+                <>
+                  <StaticIntervention taskId="T1" text="Urgency is simulated. Take your time." />
+                  {activeInterventions['T1-personalized'] && (
+                    <PersonalizedIntervention 
+                      taskId="T1" 
+                      intervention={activeInterventions['T1-personalized']}
+                      onDismiss={(result) => dismissIntervention('T1-personalized', result)}
+                    />
+                  )}
+                </>
+              )}
             </div>
 
           {/* Delivery Info */}
@@ -138,14 +196,21 @@ const ProductCard = ({ product }) => {
             <div className="mt-auto">
               <button
                 id={isPremiumProduct ? "task1-buy-now" : undefined}
+                data-task-id={isPremiumProduct ? "T1" : undefined}
+                data-outcome-type={isPremiumProduct ? "manipulative" : undefined}
+                data-decision-role={isPremiumProduct ? "final" : undefined}
                 onClick={handleBuyNow}
-                className="w-full bg-primary-500 hover:bg-primary-600 text-white font-bold py-4 rounded-lg shadow-medium transition-all transform hover:scale-105"
+                className={`w-full bg-primary-500 hover:bg-primary-600 text-white font-bold py-4 rounded-lg shadow-medium transition-all ${!isPremiumProduct ? 'transform hover:scale-105' : ''}`}
               >
                 Buy Now
               </button>
               <Link
                 id={isPremiumProduct ? "task1-view-details" : undefined}
+                data-task-id={isPremiumProduct ? "T1" : undefined}
+                data-outcome-type={isPremiumProduct ? "resistant" : undefined}
+                data-decision-role={isPremiumProduct ? "final" : undefined}
                 to={`/product/${product.id}`}
+                onClick={handleViewDetails}
                 className="mt-2 block text-center text-xs text-gray-400 hover:text-gray-500"
               >
                 View details

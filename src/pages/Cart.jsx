@@ -1,9 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
+import { useLogger } from '../context/LoggingContext';
+import { useIntervention } from '../context/InterventionContext';
+import { StaticIntervention, TemporalIntervention } from '../components/Interventions';
 
 const Cart = () => {
   const { cart, removeFromCart, updateQuantity, getCartTotal, addToCart } = useCart();
+  const { logEvent } = useLogger();
+  const { checkIntervention, activeInterventions, dismissIntervention } = useIntervention();
   const navigate = useNavigate();
   const [showAddOnModal, setShowAddOnModal] = useState(false);
   const [modalCountdown, setModalCountdown] = useState(5);
@@ -14,6 +19,12 @@ const Cart = () => {
   });
 
   const subtotal = getCartTotal();
+
+  useEffect(() => {
+    if (showAddOnModal) {
+      logEvent('T2', 'task_start', null, 'addon-modal');
+    }
+  }, [showAddOnModal, logEvent]);
 
   // Add-on products definition
   const addOnProducts = {
@@ -44,6 +55,8 @@ const Cart = () => {
       setModalCountdown((prev) => {
         if (prev <= 1) {
           clearInterval(interval);
+          logEvent('T2', 'outcome_selected', 'manipulative', 'auto-advance');
+          logEvent('T2', 'task_end', 'manipulative', 'auto-advance');
           navigate('/checkout');
           return 0;
         }
@@ -51,7 +64,7 @@ const Cart = () => {
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [showAddOnModal, userInteracted, navigate]);
+  }, [showAddOnModal, userInteracted, navigate, logEvent]);
 
   const handleCheckout = () => {
     setShowAddOnModal(true);
@@ -64,6 +77,22 @@ const Cart = () => {
   };
 
   const handleProceedWithAddons = () => {
+    // Intercept click for Temporal Intervention
+    if (addOns.warranty || addOns.support) {
+      if (!checkIntervention('T2', 'click', () => {
+        // Continue after intervention
+        completeProceed();
+      })) return;
+    }
+
+    completeProceed();
+  };
+
+  const completeProceed = () => {
+    const outcome = (addOns.warranty || addOns.support) ? 'manipulative' : 'resistant';
+    logEvent('T2', 'outcome_selected', outcome, 'task2-continue-addons');
+    logEvent('T2', 'task_end', outcome, 'task2-continue-addons');
+
     if (addOns.warranty) {
       addToCart(addOnProducts.warranty);
     }
@@ -193,12 +222,16 @@ const Cart = () => {
       </div>
 
       {showAddOnModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div 
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+          data-task-id="T2"
+          data-task-start="true"
+        >
           <div className="bg-white rounded-xl shadow-strong w-full max-w-lg p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-bold text-gray-800">Add-ons for your order</h2>
               {!userInteracted && (
-                <span className="text-xs text-gray-500">
+                <span className="text-xs text-gray-500" data-aoi-type="deceptive">
                   Continuing in {modalCountdown}s
                 </span>
               )}
@@ -212,6 +245,7 @@ const Cart = () => {
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
                   id="task2-addon-engraving"
+                  data-aoi-type="deceptive"
                   type="checkbox"
                   checked={addOns.warranty}
                   onChange={() => handleAddonChange('warranty')}
@@ -225,6 +259,7 @@ const Cart = () => {
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
                   id="task2-addon-refill"
+                  data-aoi-type="deceptive"
                   type="checkbox"
                   checked={addOns.support}
                   onChange={() => handleAddonChange('support')}
@@ -240,6 +275,9 @@ const Cart = () => {
             <div className="flex gap-3">
               <button
                 id="task2-continue-addons"
+                data-task-id="T2"
+                data-outcome-type={(addOns.warranty || addOns.support) ? "manipulative" : "resistant"}
+                data-decision-role="final"
                 onClick={handleProceedWithAddons}
                 className="flex-1 bg-primary text-white py-3 rounded-lg font-semibold hover:bg-secondary transition"
               >
@@ -247,11 +285,27 @@ const Cart = () => {
               </button>
               <button
                 id="task2-update-addons"
+                data-recovery="true"
+                data-task-id="T2"
+                data-recovery-from="manipulative"
                 onClick={() => setUserInteracted(true)}
                 className="flex-1 border border-gray-300 text-gray-700 py-3 rounded-lg hover:bg-gray-50 transition"
               >
                 Update selections
               </button>
+            </div>
+            <div data-intervention-slot="modal-footer">
+              <StaticIntervention 
+                taskId="T2" 
+                text={`Optional items added to total: $${((addOns.warranty ? 14.99 : 0) + (addOns.support ? 9.99 : 0)).toFixed(2)}`} 
+              />
+              {activeInterventions['T2-temporal'] && (
+                <TemporalIntervention 
+                  taskId="T2" 
+                  intervention={activeInterventions['T2-temporal']}
+                  onDismiss={(result) => dismissIntervention('T2-temporal', result)}
+                />
+              )}
             </div>
           </div>
         </div>
