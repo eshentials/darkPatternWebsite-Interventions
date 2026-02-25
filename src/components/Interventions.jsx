@@ -12,7 +12,7 @@ export const StaticIntervention = ({ taskId, text, placement }) => {
 
   return (
     <div 
-      className="bg-blue-50 border-l-4 border-blue-500 p-3 my-2 text-sm text-blue-700 animate-fade-in"
+      className="my-2 rounded-lg border border-borderSoft bg-accentLight p-3 text-sm text-primary"
       data-intervention-type="static"
       data-task-id={taskId}
     >
@@ -46,13 +46,13 @@ export const TemporalIntervention = ({ taskId, intervention, onDismiss }) => {
 
   return (
     <div 
-      className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center"
+      className="fixed inset-0 bg-white/75 z-[60] flex items-center justify-center"
       data-intervention-type="temporal"
       data-task-id={taskId}
     >
-      <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-2xl animate-scale-in">
-        <h3 className="text-lg font-bold text-gray-900 mb-2">Review your choice</h3>
-        <p className="text-gray-600 mb-6">
+      <div className="card-premium p-6 max-w-sm w-full">
+        <h3 className="text-lg font-semibold text-textMain mb-2">Review your choice</h3>
+        <p className="text-textBody mb-6">
           Are you sure you want to proceed with these options?
         </p>
         
@@ -61,8 +61,8 @@ export const TemporalIntervention = ({ taskId, intervention, onDismiss }) => {
           disabled={countdown > 0}
           className={`w-full py-3 rounded-lg font-semibold transition ${
             countdown > 0 
-              ? 'bg-gray-200 text-gray-500 cursor-wait' 
-              : 'bg-primary text-white hover:bg-secondary'
+              ? 'bg-bgAlt text-textMuted cursor-wait' 
+              : 'bg-primary text-white hover:bg-primaryHover'
           }`}
         >
           {countdown > 0 ? `Please wait (${countdown}s)` : 'Continue'}
@@ -70,7 +70,7 @@ export const TemporalIntervention = ({ taskId, intervention, onDismiss }) => {
         
         <button
           onClick={() => onDismiss('dismissed')} // "Dismissed" here acts as "Go back"
-          className="mt-3 w-full text-gray-500 hover:text-gray-700 text-sm"
+          className="mt-3 w-full text-textMuted hover:text-primary text-sm"
         >
           Go back and change
         </button>
@@ -84,21 +84,21 @@ export const TemporalIntervention = ({ taskId, intervention, onDismiss }) => {
 export const PersonalizedIntervention = ({ taskId, intervention, onDismiss }) => {
   return (
     <div 
-      className="bg-purple-50 border border-purple-200 rounded-lg p-4 my-2 shadow-sm animate-slide-up relative"
+      className="my-2 rounded-lg border border-borderSoft bg-white p-4 relative"
       data-intervention-type="personalized"
       data-task-id={taskId}
     >
       <button 
         onClick={() => onDismiss('dismissed')}
-        className="absolute top-2 right-2 text-gray-400 hover:text-gray-600"
+        className="absolute top-2 right-2 text-textMuted hover:text-primary"
       >
         ×
       </button>
       <div className="flex items-start gap-3">
-        <div className="text-purple-500 mt-1">💡</div>
+        <div className="text-primary mt-1">💡</div>
         <div>
-          <h4 className="font-semibold text-purple-900 text-sm">Smart Tip</h4>
-          <p className="text-purple-800 text-xs mt-1">
+          <h4 className="font-semibold text-textMain text-sm">Smart Tip</h4>
+          <p className="text-textBody text-xs mt-1">
             We noticed you might be unsure. Did you know you can compare other options before deciding?
           </p>
         </div>

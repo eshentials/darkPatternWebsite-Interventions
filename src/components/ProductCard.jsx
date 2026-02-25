@@ -85,30 +85,30 @@ const ProductCard = ({ product }) => {
       data-task-start={isPremiumProduct ? "true" : undefined}
       onMouseEnter={handleMouseEnter}
     >
-      <div className="bg-white rounded-xl shadow-soft hover:shadow-strong transition-all duration-300 overflow-hidden h-full flex flex-col border border-gray-100 hover:border-primary-200">
+      <div className="card-premium card-premium-hover overflow-hidden h-full flex flex-col">
         {/* Image Container */}
-        <Link to={`/product/${product.id}`} className="relative overflow-hidden bg-gray-50 aspect-square block">
+        <Link to={`/product/${product.id}`} className="relative overflow-hidden bg-bgAlt aspect-square block">
           <img
             src={product.image}
             alt={product.name}
-            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
             loading="lazy"
           />
           
           {/* Badges */}
           <div className="absolute top-3 left-3 right-3 flex justify-between items-start">
             {/* Discount Badge */}
-            <div className="bg-danger-500 text-white px-3 py-1.5 rounded-lg font-bold text-sm shadow-medium">
+            <div className="bg-error text-white px-3 py-1 rounded-md font-medium text-xs">
               {discount}% OFF
             </div>
             
             {/* Wishlist Button */}
             <button
               onClick={toggleWishlist}
-              className={`p-2 rounded-full transition-all duration-300 shadow-medium ${
+              className={`p-2 rounded-full transition-all duration-300 ${
                 isWishlisted 
-                  ? 'bg-danger-500 text-white' 
-                  : 'bg-white text-gray-600 hover:bg-danger-50 hover:text-danger-500'
+                  ? 'bg-error text-white' 
+                  : 'bg-white text-textBody border border-borderSoft hover:text-primary'
               }`}
             >
               <svg className="w-5 h-5" fill={isWishlisted ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
@@ -117,53 +117,47 @@ const ProductCard = ({ product }) => {
             </button>
           </div>
 
-          {/* Quick View on Hover */}
-          <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-10 transition-all duration-300 flex items-center justify-center opacity-0 group-hover:opacity-100">
-            <span className="bg-white text-gray-800 px-4 py-2 rounded-lg font-semibold text-sm shadow-strong transform translate-y-4 group-hover:translate-y-0 transition-transform duration-300">
-              Quick View
-            </span>
-          </div>
         </Link>
 
         {/* Content */}
-        <div className="p-4 flex-1 flex flex-col">
+        <div className="p-4 md:p-5 flex-1 flex flex-col">
           {/* Category Tag */}
-          <div className="text-xs text-primary-600 font-semibold mb-1.5 uppercase tracking-wide">
+          <div className="inline-flex w-fit rounded-md bg-accentLight px-2 py-1 text-xs text-primary font-medium mb-2">
             {product.category}
           </div>
 
           {/* Product Name */}
           <Link to={`/product/${product.id}`}>
-            <h3 className="text-base font-semibold text-gray-800 mb-2 line-clamp-2 group-hover:text-primary-600 transition leading-snug">
+            <h3 className="text-base font-semibold text-textMain mb-2 line-clamp-2 group-hover:text-primary transition leading-snug">
               {product.name}
             </h3>
           </Link>
 
           {/* Rating */}
           <div className="flex items-center gap-2 mb-3">
-            <div className="flex items-center bg-green-600 text-white px-2 py-0.5 rounded text-xs font-semibold">
+            <div className="flex items-center bg-bgAlt text-textMain px-2 py-1 rounded text-xs font-medium border border-borderSoft">
               <span>{product.rating}</span>
-              <svg className="w-3 h-3 ml-0.5" fill="currentColor" viewBox="0 0 20 20">
+              <svg className="w-3 h-3 ml-0.5 text-warning" fill="currentColor" viewBox="0 0 20 20">
                 <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
               </svg>
             </div>
-            <span className="text-xs text-gray-500">({product.reviews.toLocaleString()})</span>
+            <span className="text-xs text-textMuted">({product.reviews.toLocaleString()})</span>
           </div>
 
           {/* Price Section */}
           <div className="mb-3">
             <div className="flex items-baseline gap-2 mb-1">
-              <span className="text-2xl font-bold text-gray-900">${product.price}</span>
-              <span className="text-sm text-gray-400 line-through">${product.originalPrice}</span>
+              <span className="text-2xl font-semibold text-textMain">${product.price}</span>
+              <span className="text-sm text-textMuted line-through">${product.originalPrice}</span>
             </div>
-            <div className="text-xs text-green-600 font-semibold">
+            <div className="text-xs text-error font-medium">
               Save ${(product.originalPrice - product.price).toFixed(2)}
             </div>
           </div>
 
             <div
               id={isPremiumProduct ? "task1-urgency-timer" : undefined}
-              className="mb-3 bg-yellow-50 border border-accent rounded-lg px-3 py-2 text-xs font-semibold text-gray-800"
+              className="mb-3 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
               data-aoi-type="deceptive"
             >
               Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
@@ -186,8 +180,8 @@ const ProductCard = ({ product }) => {
             </div>
 
           {/* Delivery Info */}
-          <div className="text-xs text-gray-600 mb-3 flex items-center gap-1">
-            <svg className="w-3.5 h-3.5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div className="text-xs text-textBody mb-3 flex items-center gap-1">
+            <svg className="w-3.5 h-3.5 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
             </svg>
             <span>Free Delivery</span>
@@ -200,7 +194,7 @@ const ProductCard = ({ product }) => {
                 data-outcome-type={isPremiumProduct ? "manipulative" : undefined}
                 data-decision-role={isPremiumProduct ? "final" : undefined}
                 onClick={handleBuyNow}
-                className={`w-full bg-primary-500 hover:bg-primary-600 text-white font-bold py-4 rounded-lg shadow-medium transition-all ${!isPremiumProduct ? 'transform hover:scale-105' : ''}`}
+                className="w-full btn-primary py-3"
               >
                 Buy Now
               </button>
@@ -211,7 +205,7 @@ const ProductCard = ({ product }) => {
                 data-decision-role={isPremiumProduct ? "final" : undefined}
                 to={`/product/${product.id}`}
                 onClick={handleViewDetails}
-                className="mt-2 block text-center text-xs text-gray-400 hover:text-gray-500"
+                className="mt-2 block text-center text-xs text-textMuted hover:text-primary"
               >
                 View details
               </Link>

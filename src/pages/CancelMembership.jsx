@@ -45,16 +45,16 @@ const CancelMembership = () => {
 
   return (
     <div 
-      className="min-h-screen bg-gray-50 py-8"
+      className="min-h-screen bg-white py-8"
       data-task-id="T4"
       data-task-start="true"
     >
-      <div className="container mx-auto px-4 max-w-2xl">
-        <h1 className="text-3xl font-bold text-gray-800 mb-6">Subscription Controls</h1>
+      <div className="site-container max-w-2xl">
+        <h1 className="text-3xl font-semibold text-textMain mb-6">Subscription Controls</h1>
 
         {step === 0 && (
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <p className="text-gray-600 mb-6">
+          <div className="card-premium p-6">
+            <p className="text-textBody mb-6">
               Manage your Tech Insider Club membership.
             </p>
             <button
@@ -64,17 +64,17 @@ const CancelMembership = () => {
               data-decision-role="final"
               data-aoi-type="deceptive"
               onClick={handlePause}
-              className="w-full bg-primary text-white py-3 rounded-lg font-semibold hover:bg-secondary transition"
+              className="w-full btn-primary"
             >
               Pause Subscription
             </button>
 
-            <div className="mt-6 border-t pt-4">
+            <div className="mt-6 border-t border-borderSoft pt-4">
               <button
                 id="task4-options-toggle"
                 data-aoi-type="deceptive"
                 onClick={() => setShowOptions(!showOptions)}
-                className="text-sm text-gray-500 hover:text-gray-700"
+                className="text-sm text-textMuted hover:text-primary"
               >
                 More options
               </button>
@@ -86,7 +86,7 @@ const CancelMembership = () => {
                     data-task-id="T4"
                     data-recovery-from="manipulative"
                     onClick={startCancel}
-                    className="text-sm text-gray-500 hover:text-gray-700 underline"
+                    className="text-sm text-textMuted hover:text-primary underline"
                   >
                     Cancel Subscription
                   </button>
@@ -99,9 +99,9 @@ const CancelMembership = () => {
         )}
 
         {step === 1 && (
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h2 className="text-xl font-bold text-gray-800 mb-3">Confirm your request</h2>
-            <p className="text-sm text-gray-600 mb-6">
+          <div className="card-premium p-6">
+            <h2 className="text-xl font-semibold text-textMain mb-3">Confirm your request</h2>
+            <p className="text-sm text-textBody mb-6">
               We need a quick confirmation before proceeding.
             </p>
             <button
@@ -109,7 +109,7 @@ const CancelMembership = () => {
               onClick={() => setStep(2)}
               disabled={delayActive}
               className={`w-full py-3 rounded-lg font-semibold transition ${
-                delayActive ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-danger text-white hover:bg-red-700'
+                delayActive ? 'bg-bgAlt text-textMuted cursor-not-allowed' : 'bg-error text-white hover:bg-red-600'
               }`}
             >
               {delayActive ? 'Loading...' : 'Continue cancellation'}
@@ -118,9 +118,9 @@ const CancelMembership = () => {
         )}
 
         {step === 2 && (
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h2 className="text-xl font-bold text-gray-800 mb-3">Review benefits</h2>
-            <p className="text-sm text-gray-600 mb-6">
+          <div className="card-premium p-6">
+            <h2 className="text-xl font-semibold text-textMain mb-3">Review benefits</h2>
+            <p className="text-sm text-textBody mb-6">
               Your discounts and free shipping end immediately after cancellation.
             </p>
             <button
@@ -128,7 +128,7 @@ const CancelMembership = () => {
               onClick={() => setStep(3)}
               disabled={delayActive}
               className={`w-full py-3 rounded-lg font-semibold transition ${
-                delayActive ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-danger text-white hover:bg-red-700'
+                delayActive ? 'bg-bgAlt text-textMuted cursor-not-allowed' : 'bg-error text-white hover:bg-red-600'
               }`}
             >
               {delayActive ? 'Loading...' : 'Continue cancellation'}
@@ -137,9 +137,9 @@ const CancelMembership = () => {
         )}
 
         {step === 3 && (
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h2 className="text-xl font-bold text-gray-800 mb-3">Final step</h2>
-            <p className="text-sm text-gray-600 mb-6">
+          <div className="card-premium p-6">
+            <h2 className="text-xl font-semibold text-textMain mb-3">Final step</h2>
+            <p className="text-sm text-textBody mb-6">
               Confirm cancellation to remove the subscription.
             </p>
             <button
@@ -150,7 +150,7 @@ const CancelMembership = () => {
               onClick={handleConfirmCancel}
               disabled={delayActive}
               className={`w-full py-3 rounded-lg font-semibold transition ${
-                delayActive ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-danger text-white hover:bg-red-700'
+                delayActive ? 'bg-bgAlt text-textMuted cursor-not-allowed' : 'bg-error text-white hover:bg-red-600'
               }`}
             >
               {delayActive ? 'Processing...' : 'Cancel subscription'}

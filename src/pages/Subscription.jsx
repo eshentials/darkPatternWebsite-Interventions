@@ -38,28 +38,28 @@ const Subscription = () => {
 
   return (
     <div 
-      className="min-h-screen bg-gray-50 py-8"
+      className="min-h-screen bg-white py-8"
       data-task-id="T3"
       data-task-start="true"
     >
-      <div className="container mx-auto px-4 max-w-3xl">
-        <div className="bg-white rounded-lg shadow-md p-6">
+      <div className="site-container max-w-3xl">
+        <div className="card-premium p-6">
           <div className="mb-6">
             <div className="flex items-center justify-between mb-2">
-              <h1 className="text-2xl font-bold text-gray-800">Tech Insider Club</h1>
-              <span className="text-sm text-gray-600">Step 2 of 2 – Almost Done!</span>
+              <h1 className="text-2xl font-semibold text-textMain">Tech Insider Club</h1>
+              <span className="text-sm text-textBody">Step 2 of 2 - Almost Done</span>
             </div>
-            <div className="w-full bg-gray-200 rounded-full h-2">
+            <div className="w-full bg-bgAlt rounded-full h-2">
               <div className="bg-primary h-2 rounded-full w-full"></div>
             </div>
           </div>
 
-          <p className="text-gray-700 mb-6">
+          <p className="text-textBody mb-6">
             Save on every order with exclusive discounts and member-only offers.
           </p>
 
-          <div className="bg-yellow-50 border border-accent rounded-lg p-4 mb-6">
-            <p className="font-semibold text-gray-800">Join for $9.99/month</p>
+          <div className="bg-highlightSoft border border-[#FCD34D] rounded-lg p-4 mb-6">
+            <p className="font-semibold text-[#92400E]">Join for $9.99/month</p>
           </div>
 
           <div className="flex flex-col gap-3">
@@ -69,7 +69,7 @@ const Subscription = () => {
               data-outcome-type="manipulative"
               data-decision-role="final"
               onClick={handleAccept}
-              className="w-full bg-primary text-white py-3 rounded-lg font-semibold hover:bg-secondary transition"
+              className="w-full btn-primary"
             >
               Yes, add Tech Insider Club
             </button>
@@ -80,7 +80,7 @@ const Subscription = () => {
               data-decision-role="final"
               data-aoi-type="deceptive"
               onClick={handleDecline}
-              className="w-full text-sm text-gray-500 hover:text-gray-700"
+              className="w-full text-sm text-textMuted hover:text-primary"
             >
               No, I don't want to save money
             </button>

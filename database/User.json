@@ -1,0 +1,8 @@
+{
+  "Key": "String",
+  "Age": "Integer",
+  "Gender": "String",
+  "Role": "String",
+  "PPG Base": "Float",
+  "Pupil Baseline": "Float"
+}

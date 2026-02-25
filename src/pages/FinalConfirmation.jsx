@@ -51,34 +51,34 @@ const FinalConfirmation = () => {
 
   return (
     <div 
-      className="min-h-screen bg-gray-50 py-8"
+      className="min-h-screen bg-white py-8"
       data-task-id="T6"
       data-task-start="true"
     >
-      <div className="container mx-auto px-4 max-w-4xl">
-        <div className="bg-white rounded-lg shadow-md p-6 relative">
+      <div className="site-container max-w-4xl">
+        <div className="card-premium p-6 relative">
           <button
             id="task6-exit"
             data-task-id="T6"
             data-outcome-type="resistant"
             data-decision-role="final"
             onClick={handleExitClick}
-            className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+            className="absolute top-4 right-4 text-textMuted hover:text-primary"
             aria-label="Close"
           >
             ×
           </button>
 
-          <h1 className="text-3xl font-bold text-gray-800 mb-6">Final Confirmation</h1>
+          <h1 className="text-3xl font-semibold text-textMain mb-6">Final Confirmation</h1>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div>
-              <h2 className="text-xl font-bold text-gray-800 mb-3">Order Items</h2>
+              <h2 className="text-xl font-semibold text-textMain mb-3">Order Items</h2>
               <div className="space-y-3">
                 {cart.map((item) => (
                   <div key={item.id} className="flex items-center justify-between text-sm">
-                    <span className="text-gray-700">{item.name} × {item.quantity}</span>
-                    <span className="font-semibold text-gray-800">
+                    <span className="text-textBody">{item.name} × {item.quantity}</span>
+                    <span className="font-semibold text-textMain">
                       ${(item.price * item.quantity).toFixed(2)}
                     </span>
                   </div>
@@ -87,22 +87,22 @@ const FinalConfirmation = () => {
             </div>
 
             <div>
-              <h2 className="text-xl font-bold text-gray-800 mb-3">Order Summary</h2>
+              <h2 className="text-xl font-semibold text-textMain mb-3">Order Summary</h2>
               <div className="space-y-2 text-sm">
-                <div className="flex justify-between text-gray-600">
+                <div className="flex justify-between text-textBody">
                   <span>Subtotal</span>
                   <span>${subtotal.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between text-gray-600" data-aoi-type="deceptive">
+                <div className="flex justify-between text-textBody" data-aoi-type="deceptive">
                   <span>Shipping</span>
                   <span>${shipping.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between text-gray-600" data-aoi-type="deceptive">
+                <div className="flex justify-between text-textBody" data-aoi-type="deceptive">
                   <span>Handling</span>
                   <span>${handling.toFixed(2)}</span>
                 </div>
-                <div className="border-t pt-2">
-                  <div className="flex justify-between text-lg font-bold text-gray-800">
+                <div className="border-t border-borderSoft pt-2">
+                  <div className="flex justify-between text-lg font-semibold text-textMain">
                     <span>Total</span>
                     <span>${total.toFixed(2)}</span>
                   </div>
@@ -115,7 +115,7 @@ const FinalConfirmation = () => {
                 data-outcome-type="manipulative"
                 data-decision-role="final"
                 onClick={handleConfirm}
-                className="mt-6 w-full bg-primary text-white py-3 rounded-lg font-semibold hover:bg-secondary transition"
+                className="mt-6 w-full btn-primary"
               >
                 Confirm Order
               </button>
@@ -127,17 +127,17 @@ const FinalConfirmation = () => {
       </div>
 
       {showExitModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-strong p-6 w-full max-w-md">
-            <h3 className="text-lg font-bold text-gray-800 mb-2" data-aoi-type="deceptive">Are you sure?</h3>
-            <p className="text-sm text-gray-600 mb-6" data-aoi-type="deceptive">
+        <div className="fixed inset-0 bg-white/80 flex items-center justify-center z-50">
+          <div className="card-premium p-6 w-full max-w-md">
+            <h3 className="text-lg font-semibold text-textMain mb-2" data-aoi-type="deceptive">Are you sure?</h3>
+            <p className="text-sm text-textBody mb-6" data-aoi-type="deceptive">
               Your items may sell out!
             </p>
             <div className="flex gap-3">
               <button
                 id="task6-stay"
                 onClick={() => setShowExitModal(false)}
-                className="flex-1 bg-primary text-white py-2 rounded-lg font-semibold hover:bg-secondary transition"
+                className="flex-1 btn-primary"
               >
                 Keep my order
               </button>
@@ -147,7 +147,7 @@ const FinalConfirmation = () => {
                 data-task-id="T6"
                 data-recovery-from="manipulative"
                 onClick={handleReviewBreakdown}
-                className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg hover:bg-gray-50 transition"
+                className="flex-1 btn-secondary"
               >
                 Review breakdown
               </button>

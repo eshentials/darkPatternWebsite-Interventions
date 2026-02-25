@@ -54,22 +54,22 @@ const PrivacySettings = () => {
 
   return (
     <div 
-      className="min-h-screen bg-gray-50 py-8"
+      className="min-h-screen bg-white py-8"
       data-task-id="T5"
       data-task-start="true"
     >
-      <div className="container mx-auto px-4 max-w-3xl">
-        <h1 className="text-3xl font-bold text-gray-800 mb-6">Account & Privacy Settings</h1>
+      <div className="site-container max-w-3xl">
+        <h1 className="text-3xl font-semibold text-textMain mb-6">Account & Privacy Settings</h1>
 
-        <div className="bg-white rounded-lg shadow-md p-6 space-y-4">
-          <p className="text-sm text-gray-600">
+        <div className="card-premium p-6 space-y-4">
+          <p className="text-sm text-textBody">
             Control how we use data to improve your experience.
           </p>
 
-          <label className="flex items-center justify-between py-3 border-b">
+          <label className="flex items-center justify-between py-3 border-b border-borderSoft">
             <div>
-              <p className="font-semibold text-gray-800">Improve your experience</p>
-              <p className="text-xs text-gray-500">Use activity to enhance features</p>
+              <p className="font-semibold text-textMain">Improve your experience</p>
+              <p className="text-xs text-textMuted">Use activity to enhance features</p>
             </div>
             <input
               id="task5-toggle-experience"
@@ -77,14 +77,14 @@ const PrivacySettings = () => {
               type="checkbox"
               checked={toggles.experience}
               onChange={() => updateToggle('experience')}
-              className="w-5 h-5 text-primary"
+              className="w-5 h-5 text-primary border-borderSoft"
             />
           </label>
 
-          <label className="flex items-center justify-between py-3 border-b">
+          <label className="flex items-center justify-between py-3 border-b border-borderSoft">
             <div>
-              <p className="font-semibold text-gray-800">Personalized content</p>
-              <p className="text-xs text-gray-500">Show items tailored to you</p>
+              <p className="font-semibold text-textMain">Personalized content</p>
+              <p className="text-xs text-textMuted">Show items tailored to you</p>
             </div>
             <input
               id="task5-toggle-personalization"
@@ -92,14 +92,14 @@ const PrivacySettings = () => {
               type="checkbox"
               checked={toggles.personalization}
               onChange={() => updateToggle('personalization')}
-              className="w-5 h-5 text-primary"
+              className="w-5 h-5 text-primary border-borderSoft"
             />
           </label>
 
-          <label className="flex items-center justify-between py-3 border-b">
+          <label className="flex items-center justify-between py-3 border-b border-borderSoft">
             <div>
-              <p className="font-semibold text-gray-800">Improve services</p>
-              <p className="text-xs text-gray-500">Use insights to refine features</p>
+              <p className="font-semibold text-textMain">Improve services</p>
+              <p className="text-xs text-textMuted">Use insights to refine features</p>
             </div>
             <input
               id="task5-toggle-insights"
@@ -107,14 +107,14 @@ const PrivacySettings = () => {
               type="checkbox"
               checked={toggles.insights}
               onChange={() => updateToggle('insights')}
-              className="w-5 h-5 text-primary"
+              className="w-5 h-5 text-primary border-borderSoft"
             />
           </label>
 
           <label className="flex items-center justify-between py-3">
             <div>
-              <p className="font-semibold text-gray-800">Trusted partners</p>
-              <p className="text-xs text-gray-500">Share data for better offers</p>
+              <p className="font-semibold text-textMain">Trusted partners</p>
+              <p className="text-xs text-textMuted">Share data for better offers</p>
             </div>
             <input
               id="task5-toggle-partners"
@@ -122,11 +122,11 @@ const PrivacySettings = () => {
               type="checkbox"
               checked={toggles.partners}
               onChange={() => updateToggle('partners')}
-              className="w-5 h-5 text-primary"
+              className="w-5 h-5 text-primary border-borderSoft"
             />
           </label>
 
-          <div className="pt-4 border-t">
+          <div className="pt-4 border-t border-borderSoft">
             <button
               id="task5-continue"
               data-task-id="T5"
@@ -136,8 +136,8 @@ const PrivacySettings = () => {
               disabled={isContinueDisabled}
               className={`w-full py-3 rounded-lg font-semibold transition ${
                 isContinueDisabled
-                  ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                  : 'bg-primary text-white hover:bg-secondary'
+                  ? 'bg-bgAlt text-textMuted cursor-not-allowed'
+                  : 'bg-primary text-white hover:bg-primaryHover'
               }`}
             >
               Continue{!allOn && cooldown > 0 ? ` (${cooldown}s)` : ''}
