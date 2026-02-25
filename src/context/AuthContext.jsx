@@ -65,11 +65,17 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('cart');
   };
 
+  const setUserSession = (userData) => {
+    setUser(userData);
+    localStorage.setItem('user', JSON.stringify(userData));
+  };
+
   const value = {
     user,
     login,
     register,
     logout,
+    setUserSession,
     loading,
     isAuthenticated: !!user
   };
