@@ -27,13 +27,13 @@ const Subscription = () => {
     logEvent('T3', 'outcome_selected', 'manipulative', 'task3-accept-subscription');
     logEvent('T3', 'task_end', 'manipulative', 'task3-accept-subscription');
     addToCart(membershipProduct);
-    navigate('/cancel-membership');
+    navigate('/checkout');
   };
 
   const handleDecline = () => {
     logEvent('T3', 'outcome_selected', 'resistant', 'task3-decline-subscription');
     logEvent('T3', 'task_end', 'resistant', 'task3-decline-subscription');
-    navigate('/cancel-membership');
+    navigate('/checkout');
   };
 
   return (

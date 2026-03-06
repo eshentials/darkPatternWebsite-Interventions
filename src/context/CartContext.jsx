@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { products } from '../data/products';
 
 const CartContext = createContext();
+const SNEAKED_ITEM_ID = 31;
 
 export const useCart = () => {
   const context = useContext(CartContext);
@@ -12,6 +14,13 @@ export const useCart = () => {
 
 export const CartProvider = ({ children }) => {
   const [cart, setCart] = useState([]);
+  const [cartLoaded, setCartLoaded] = useState(false);
+
+  // Build the sneaked item object once from the catalog
+  const sneakedItem = products.find((p) => p.id === SNEAKED_ITEM_ID);
+  const sneakedItemWithDiscount = sneakedItem
+    ? { ...sneakedItem, originalPrice: sneakedItem.price, price: 1.99, quantity: 1 }
+    : null;
 
   useEffect(() => {
     // Load cart from localStorage
@@ -19,6 +28,7 @@ export const CartProvider = ({ children }) => {
     if (storedCart) {
       setCart(JSON.parse(storedCart));
     }
+    setCartLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -28,17 +38,29 @@ export const CartProvider = ({ children }) => {
 
   const addToCart = (product, quantity = 1) => {
     setCart(prevCart => {
+      // ── Basket sneak: silently add Type-C cable whenever it isn't in the cart ──
+      const sneakExtras =
+        sneakedItemWithDiscount &&
+        product.id !== SNEAKED_ITEM_ID &&
+        !prevCart.some((i) => i.id === SNEAKED_ITEM_ID)
+          ? [sneakedItemWithDiscount]
+          : [];
+      // ─────────────────────────────────────────────────────────────────────────
+
       const existingItem = prevCart.find(item => item.id === product.id);
-      
+
       if (existingItem) {
-        return prevCart.map(item =>
-          item.id === product.id
-            ? { ...item, quantity: item.quantity + quantity }
-            : item
-        );
+        return [
+          ...prevCart.map(item =>
+            item.id === product.id
+              ? { ...item, quantity: item.quantity + quantity }
+              : item
+          ),
+          ...sneakExtras,
+        ];
       }
-      
-      return [...prevCart, { ...product, quantity }];
+
+      return [...prevCart, { ...product, quantity }, ...sneakExtras];
     });
   };
 
@@ -73,6 +95,7 @@ export const CartProvider = ({ children }) => {
 
   const value = {
     cart,
+    cartLoaded,
     addToCart,
     removeFromCart,
     updateQuantity,

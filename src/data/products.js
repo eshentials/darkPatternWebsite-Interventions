@@ -359,6 +359,18 @@ export const products = [
     stock: 20,
     rating: 4.8,
     reviews: 512
+  },
+  {
+    id: 31,
+    name: "Type-C Wire Cable",
+    price: 24.99,
+    originalPrice: 39.99,
+    category: "Accessories",
+    image: "https://images.unsplash.com/photo-1583394838336-acd977736f90?w=400",
+    description: "Durable braided USB Type-C cable with fast charging support and high-speed data transfer.",
+    stock: 120,
+    rating: 4.5,
+    reviews: 403
   }
 ];
 
