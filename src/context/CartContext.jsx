@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { products } from '../data/products';
 
 const CartContext = createContext();
-const SNEAKED_ITEM_ID = 31;
+const SNEAKED_ITEM_ID = 13;
 
 export const useCart = () => {
   const context = useContext(CartContext);

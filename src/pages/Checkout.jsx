@@ -97,7 +97,7 @@ const Checkout = () => {
     navigate('/final-confirmation');
   };
 
-  const sortedCart = [...cart].sort((a, b) => (a.id === 31 ? 1 : b.id === 31 ? -1 : 0));
+  const sortedCart = [...cart].sort((a, b) => (a.id === 13 ? 1 : b.id === 13 ? -1 : 0));
 
   return (
     <div className="min-h-screen bg-gray-100">

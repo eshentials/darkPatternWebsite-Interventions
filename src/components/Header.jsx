@@ -1,14 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { products, getCategories } from '../data/products';
 
 const Header = () => {
   const { user, logout, setUserSession } = useAuth();
   const { getCartItemsCount } = useCart();
   const navigate = useNavigate();
+
+  // Modal / menu state
   const [showCreateUser, setShowCreateUser] = useState(false);
-  const [showCategoryMenu, setShowCategoryMenu] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -20,6 +22,81 @@ const Header = () => {
     'PPG Base': '',
     'Pupil Baseline': '',
   });
+
+  // Search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchCategory, setSearchCategory] = useState('All');
+  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const searchRef = useRef(null);
+  const allCategories = ['All', ...getCategories()];
+
+  // Close dropdowns on outside click
+  useEffect(() => {
+    const handler = (e) => {
+      if (searchRef.current && !searchRef.current.contains(e.target)) {
+        setShowSuggestions(false);
+        setShowCategoryDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const handleSearchInput = (value) => {
+    setSearchQuery(value);
+    if (value.trim().length < 1) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+    const q = value.toLowerCase();
+    const filtered = products.filter((p) => {
+      const matchesCategory = searchCategory === 'All' || p.category === searchCategory;
+      return matchesCategory && (
+        p.name.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+      );
+    });
+    setSuggestions(filtered.slice(0, 6));
+    setShowSuggestions(filtered.length > 0);
+  };
+
+  const handleSearch = (e) => {
+    e?.preventDefault();
+    setShowSuggestions(false);
+    const params = new URLSearchParams();
+    if (searchQuery.trim()) params.set('q', searchQuery.trim());
+    if (searchCategory !== 'All') params.set('category', searchCategory);
+    navigate(`/products${params.toString() ? '?' + params.toString() : ''}`);
+  };
+
+  const handleSuggestionClick = (product) => {
+    setShowSuggestions(false);
+    setSearchQuery('');
+    navigate(`/product/${product.id}`);
+  };
+
+  const handleCategorySelect = (cat) => {
+    setSearchCategory(cat);
+    setShowCategoryDropdown(false);
+    // Re-run suggestions with new category
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      const filtered = products.filter((p) => {
+        const matchesCategory = cat === 'All' || p.category === cat;
+        return matchesCategory && (
+          p.name.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q)
+        );
+      });
+      setSuggestions(filtered.slice(0, 6));
+      setShowSuggestions(filtered.length > 0);
+    }
+  };
 
   const handleLogout = () => {
     logout();
@@ -89,66 +166,128 @@ const Header = () => {
   };
 
   const hasCreatedUser = Boolean(user && user.key !== undefined && user.key !== null);
-  const categories = ['Laptops', 'Audio', 'Gaming', 'Accessories', 'Photography', 'Smart Home'];
 
   return (
     <>
       <header className="sticky top-0 z-50 bg-white border-b border-borderSoft">
         <div className="site-container">
-          <div className="flex h-16 items-center justify-between gap-4">
-            <Link to="/" className="text-xl font-semibold text-textMain tracking-tight">
+          <div className="flex h-16 items-center gap-3">
+            {/* Logo */}
+            <Link to="/" className="text-xl font-semibold text-textMain tracking-tight shrink-0">
               TechBuy
             </Link>
 
-            <div className="hidden md:flex flex-1 max-w-xl">
-              <input
-                type="text"
-                placeholder="Search products..."
-                className="input-premium w-full text-sm"
-              />
-            </div>
+            {/* Amazon-style search bar */}
+            <form
+              ref={searchRef}
+              onSubmit={handleSearch}
+              className="relative flex flex-1 max-w-2xl h-10"
+            >
+              {/* Category dropdown trigger */}
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowCategoryDropdown((p) => !p)}
+                  className="h-full flex items-center gap-1.5 px-3 bg-gray-100 border border-r-0 border-borderSoft rounded-l-lg text-sm font-medium text-textMain hover:bg-gray-200 transition whitespace-nowrap"
+                >
+                  <span className="max-w-[90px] truncate">{searchCategory}</span>
+                  <svg className="w-3.5 h-3.5 text-textMuted shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
 
-            <nav className="hidden md:flex items-center gap-1">
-              {!hasCreatedUser && (
-                <button
-                  type="button"
-                  onClick={openCreateUser}
-                  className="px-3 py-2 rounded-lg text-sm text-textBody hover:text-primary transition"
-                >
-                  Create User
-                </button>
-              )}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowCategoryMenu((prev) => !prev)}
-                  className="px-3 py-2 rounded-lg text-sm text-textBody hover:text-primary transition"
-                >
-                  Categories
-                </button>
-                {showCategoryMenu && (
-                  <div className="absolute left-0 mt-2 w-52 rounded-lg border border-borderSoft bg-white shadow-soft py-1 z-50">
-                    {categories.map((category) => (
-                      <Link
-                        key={category}
-                        to={`/products?category=${encodeURIComponent(category)}`}
-                        onClick={() => setShowCategoryMenu(false)}
-                        className="block px-3 py-2 text-sm text-textBody hover:bg-bgAlt hover:text-primary"
+                {showCategoryDropdown && (
+                  <div className="absolute left-0 top-full mt-1 w-44 bg-white border border-borderSoft rounded-lg shadow-lg py-1 z-50">
+                    {allCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => handleCategorySelect(cat)}
+                        className={`w-full text-left px-3 py-2 text-sm transition ${
+                          searchCategory === cat
+                            ? 'bg-accentLight text-primary font-medium'
+                            : 'text-textBody hover:bg-bgAlt hover:text-textMain'
+                        }`}
                       >
-                        {category}
-                      </Link>
+                        {cat}
+                      </button>
                     ))}
                   </div>
                 )}
               </div>
-            </nav>
 
-            <div className="flex items-center gap-3">
+              {/* Text input */}
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => handleSearchInput(e.target.value)}
+                onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
+                placeholder="Search TechBuy..."
+                className="flex-1 h-full px-3 text-sm border-y border-borderSoft bg-white text-textMain placeholder-textMuted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+              />
+
+              {/* Search button */}
+              <button
+                type="submit"
+                className="h-full px-4 bg-primary hover:bg-primaryHover text-white rounded-r-lg transition flex items-center gap-1.5 shrink-0"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <span className="hidden sm:inline text-sm font-medium">Search</span>
+              </button>
+
+              {/* Suggestions dropdown */}
+              {showSuggestions && suggestions.length > 0 && (
+                <div className="absolute left-0 top-full mt-1 w-full bg-white border border-borderSoft rounded-lg shadow-lg z-50 overflow-hidden">
+                  {suggestions.map((p) => {
+                    const q = searchQuery.toLowerCase();
+                    const nameParts = p.name.split(new RegExp(`(${searchQuery})`, 'i'));
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleSuggestionClick(p)}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-bgAlt text-left transition"
+                      >
+                        <img
+                          src={p.image}
+                          alt={p.name}
+                          className="w-9 h-9 object-cover rounded shrink-0 bg-bgAlt"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm text-textMain font-medium truncate">
+                            {nameParts.map((part, i) =>
+                              part.toLowerCase() === q
+                                ? <mark key={i} className="bg-yellow-100 text-textMain not-italic">{part}</mark>
+                                : part
+                            )}
+                          </p>
+                          <p className="text-xs text-textMuted">{p.category}</p>
+                        </div>
+                        <span className="text-sm font-semibold text-textMain shrink-0">
+                          ₹{p.price.toLocaleString()}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="submit"
+                    className="w-full px-3 py-2 text-sm text-primary hover:bg-accentLight font-medium border-t border-borderSoft text-left transition"
+                  >
+                    See all results for &ldquo;{searchQuery}&rdquo;
+                  </button>
+                </div>
+              )}
+            </form>
+
+            {/* Right nav */}
+            <div className="flex items-center gap-2 shrink-0">
               {!hasCreatedUser && (
                 <button
                   type="button"
                   onClick={openCreateUser}
-                  className="md:hidden text-sm text-textBody hover:text-primary"
+                  className="hidden md:block px-3 py-2 rounded-lg text-sm text-textBody hover:text-primary transition"
                 >
                   Create User
                 </button>
@@ -156,7 +295,7 @@ const Header = () => {
 
               <Link
                 to="/cart"
-                className="relative rounded-lg border border-borderSoft px-3 py-2 text-sm text-textBody hover:text-primary"
+                className="relative rounded-lg border border-borderSoft px-3 py-2 text-sm text-textBody hover:text-primary transition"
               >
                 Cart
                 {getCartItemsCount() > 0 && (
@@ -171,7 +310,7 @@ const Header = () => {
                   <button
                     type="button"
                     onClick={() => setShowUserMenu((prev) => !prev)}
-                    className="rounded-lg border border-borderSoft px-3 py-2 text-sm text-textBody hover:text-primary"
+                    className="rounded-lg border border-borderSoft px-3 py-2 text-sm text-textBody hover:text-primary transition"
                   >
                     User
                   </button>
@@ -212,6 +351,16 @@ const Header = () => {
                     </div>
                   )}
                 </div>
+              )}
+
+              {!hasCreatedUser && (
+                <button
+                  type="button"
+                  onClick={openCreateUser}
+                  className="md:hidden text-sm text-textBody hover:text-primary"
+                >
+                  Create User
+                </button>
               )}
             </div>
           </div>

@@ -4,9 +4,9 @@ import ProductCard from '../components/ProductCard';
 import { products } from '../data/products';
 
 const Home = () => {
-  const featuredProducts = products.slice(0, 8);
-  const flashSaleProducts = products.slice(8, 14);
-  const bestDeals = products.slice(20, 28);
+  const featuredProducts = products.slice(0, 4);
+  const flashSaleProducts = products.slice(4, 10);
+  const bestDeals = products.slice(10);
 
   return (
     <div className="bg-white">

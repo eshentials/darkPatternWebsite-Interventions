@@ -100,7 +100,7 @@ const Cart = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {/* Cart Items */}
             <div className="md:col-span-2 space-y-4">
-              {[...cart].sort((a, b) => (a.id === 31 ? 1 : b.id === 31 ? -1 : 0)).map((item) => (
+              {[...cart].sort((a, b) => (a.id === 13 ? 1 : b.id === 13 ? -1 : 0)).map((item) => (
                 <div key={item.id} className="card-premium p-6 relative">
                   <div className="flex gap-6">
                     <img
