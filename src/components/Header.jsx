@@ -52,16 +52,28 @@ const Header = () => {
       return;
     }
     const q = value.toLowerCase();
-    const filtered = products.filter((p) => {
-      const matchesCategory = searchCategory === 'All' || p.category === searchCategory;
-      return matchesCategory && (
-        p.name.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q)
-      );
-    });
-    setSuggestions(filtered.slice(0, 6));
-    setShowSuggestions(filtered.length > 0);
+
+    // Build a deduplicated list of matching categories
+    const matchingCategories = allCategories
+      .filter((cat) => {
+        if (cat === 'All') return false;
+        // Respect the selected category filter
+        if (searchCategory !== 'All' && cat !== searchCategory) return false;
+        // Match if the category name contains the query, OR any product in that
+        // category matches the query by name/description
+        return (
+          cat.toLowerCase().includes(q) ||
+          products.some(
+            (p) =>
+              p.category === cat &&
+              (p.name.toLowerCase().includes(q) ||
+                p.description.toLowerCase().includes(q))
+          )
+        );
+      });
+
+    setSuggestions(matchingCategories);
+    setShowSuggestions(matchingCategories.length > 0);
   };
 
   const handleSearch = (e) => {
@@ -73,28 +85,33 @@ const Header = () => {
     navigate(`/products${params.toString() ? '?' + params.toString() : ''}`);
   };
 
-  const handleSuggestionClick = (product) => {
+  const handleSuggestionClick = (category) => {
     setShowSuggestions(false);
     setSearchQuery('');
-    navigate(`/product/${product.id}`);
+    navigate(`/products?category=${encodeURIComponent(category)}`);
   };
 
   const handleCategorySelect = (cat) => {
     setSearchCategory(cat);
     setShowCategoryDropdown(false);
-    // Re-run suggestions with new category
+    // Re-run category suggestions with the new filter
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      const filtered = products.filter((p) => {
-        const matchesCategory = cat === 'All' || p.category === cat;
-        return matchesCategory && (
-          p.name.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q)
+      const matchingCategories = allCategories.filter((c) => {
+        if (c === 'All') return false;
+        if (cat !== 'All' && c !== cat) return false;
+        return (
+          c.toLowerCase().includes(q) ||
+          products.some(
+            (p) =>
+              p.category === c &&
+              (p.name.toLowerCase().includes(q) ||
+                p.description.toLowerCase().includes(q))
+          )
         );
       });
-      setSuggestions(filtered.slice(0, 6));
-      setShowSuggestions(filtered.length > 0);
+      setSuggestions(matchingCategories);
+      setShowSuggestions(matchingCategories.length > 0);
     }
   };
 
@@ -237,45 +254,43 @@ const Header = () => {
                 <span className="hidden sm:inline text-sm font-medium">Search</span>
               </button>
 
-              {/* Suggestions dropdown */}
+              {/* Suggestions dropdown — category level only */}
               {showSuggestions && suggestions.length > 0 && (
                 <div className="absolute left-0 top-full mt-1 w-full bg-white border border-borderSoft rounded-lg shadow-lg z-50 overflow-hidden">
-                  {suggestions.map((p) => {
-                    const q = searchQuery.toLowerCase();
-                    const nameParts = p.name.split(new RegExp(`(${searchQuery})`, 'i'));
+                  {suggestions.map((cat) => {
+                    const count = products.filter((p) => p.category === cat).length;
+                    const parts = cat.split(new RegExp(`(${searchQuery})`, 'i'));
                     return (
                       <button
-                        key={p.id}
+                        key={cat}
                         type="button"
-                        onClick={() => handleSuggestionClick(p)}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-bgAlt text-left transition"
+                        onClick={() => handleSuggestionClick(cat)}
+                        className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-bgAlt text-left transition"
                       >
-                        <img
-                          src={p.image}
-                          alt={p.name}
-                          className="w-9 h-9 object-cover rounded shrink-0 bg-bgAlt"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm text-textMain font-medium truncate">
-                            {nameParts.map((part, i) =>
-                              part.toLowerCase() === q
-                                ? <mark key={i} className="bg-yellow-100 text-textMain not-italic">{part}</mark>
-                                : part
-                            )}
-                          </p>
-                          <p className="text-xs text-textMuted">{p.category}</p>
-                        </div>
-                        <span className="text-sm font-semibold text-textMain shrink-0">
-                          ₹{p.price.toLocaleString()}
+                        <svg className="w-4 h-4 text-textMuted shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                        <span className="flex-1 text-sm text-textMain">
+                          {parts.map((part, i) =>
+                            part.toLowerCase() === searchQuery.toLowerCase()
+                              ? <strong key={i}>{part}</strong>
+                              : part
+                          )}
+                        </span>
+                        <span className="text-xs text-textMuted shrink-0">
+                          {count} {count === 1 ? 'item' : 'items'}
                         </span>
                       </button>
                     );
                   })}
                   <button
                     type="submit"
-                    className="w-full px-3 py-2 text-sm text-primary hover:bg-accentLight font-medium border-t border-borderSoft text-left transition"
+                    className="w-full px-4 py-2.5 text-sm text-primary hover:bg-accentLight font-medium border-t border-borderSoft text-left transition flex items-center gap-2"
                   >
-                    See all results for &ldquo;{searchQuery}&rdquo;
+                    <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    Search all results for &ldquo;{searchQuery}&rdquo;
                   </button>
                 </div>
               )}

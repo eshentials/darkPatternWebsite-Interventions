@@ -4,12 +4,45 @@ import { products } from '../data/products';
 import { useCart } from '../context/CartContext';
 import ProductCard from '../components/ProductCard';
 
+const StarRating = ({ rating, size = 'md' }) => {
+  const full  = Math.floor(rating);
+  const half  = rating % 1 >= 0.5;
+  const empty = 5 - full - (half ? 1 : 0);
+  const cls   = size === 'sm' ? 'w-3.5 h-3.5' : 'w-5 h-5';
+
+  return (
+    <div className="flex items-center">
+      {[...Array(full)].map((_, i) => (
+        <svg key={`f${i}`} className={`${cls} text-warning`} fill="currentColor" viewBox="0 0 20 20">
+          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+        </svg>
+      ))}
+      {half && (
+        <svg key="half" className={`${cls} text-warning`} fill="currentColor" viewBox="0 0 20 20">
+          <defs>
+            <linearGradient id="half-grad">
+              <stop offset="50%" stopColor="currentColor" />
+              <stop offset="50%" stopColor="#D1D5DB" />
+            </linearGradient>
+          </defs>
+          <path fill="url(#half-grad)" d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+        </svg>
+      )}
+      {[...Array(empty)].map((_, i) => (
+        <svg key={`e${i}`} className={`${cls} text-gray-300`} fill="currentColor" viewBox="0 0 20 20">
+          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+        </svg>
+      ))}
+    </div>
+  );
+};
+
 const ProductDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const [quantity, setQuantity] = useState(1);
-  const [showAdded, setShowAdded] = useState(false);
+  const [addedToCart, setAddedToCart] = useState(false);
 
   const product = products.find(p => p.id === parseInt(id));
 
@@ -18,9 +51,7 @@ const ProductDetail = () => {
       <div className="min-h-screen flex items-center justify-center bg-white">
         <div className="text-center">
           <h2 className="text-2xl font-semibold text-textMain mb-4">Product not found</h2>
-          <Link to="/products" className="text-primary hover:text-primaryHover">
-            Back to products
-          </Link>
+          <Link to="/products" className="text-primary hover:underline">Back to products</Link>
         </div>
       </div>
     );
@@ -28,8 +59,13 @@ const ProductDetail = () => {
 
   const handleAddToCart = () => {
     addToCart(product, quantity);
-    setShowAdded(true);
-    setTimeout(() => setShowAdded(false), 3000);
+    setAddedToCart(true);
+    setTimeout(() => setAddedToCart(false), 3000);
+  };
+
+  const handleBuyNow = () => {
+    addToCart(product, quantity);
+    navigate('/cart');
   };
 
   const relatedProducts = products
@@ -37,135 +73,232 @@ const ProductDetail = () => {
     .slice(0, 4);
 
   const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
+  const savings  = (product.originalPrice - product.price).toLocaleString();
+
+  // Split description into bullet points on ". " or " | "
+  const bullets = product.description
+    .split(/\.\s+|(?<=\w)\.\s*$|\s*\|\s*/)
+    .map(s => s.replace(/\.$/, '').trim())
+    .filter(Boolean);
+
+  const inStock    = product.stock > 0;
+  const lowStock   = product.stock > 0 && product.stock < 6;
 
   return (
     <div className="min-h-screen bg-white">
-      <div className="site-container section-block">
-        {/* Breadcrumb */}
-        <div className="mb-8 text-sm text-textMuted">
-          <Link to="/" className="text-primary hover:text-primaryHover">Home</Link>
-          <span className="mx-2">/</span>
-          <Link to="/products" className="text-primary hover:text-primaryHover">Products</Link>
-          <span className="mx-2">/</span>
-          <span className="text-textBody">{product.name}</span>
-        </div>
+      <div className="site-container py-6">
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 mb-16">
-          {/* Product Image */}
-          <div className="relative card-premium p-4">
-            <img
-              src={product.image}
-              alt={product.name}
-              className="w-full h-auto rounded-lg"
-            />
-            <div className="absolute top-7 left-7 bg-error text-white px-3 py-1 rounded-md font-medium text-sm">
-              {discount}% OFF
+        {/* Breadcrumb */}
+        <nav className="text-xs text-textMuted mb-5 flex items-center gap-1.5 flex-wrap">
+          <Link to="/" className="hover:text-primary hover:underline">Home</Link>
+          <span>›</span>
+          <Link
+            to={`/products?category=${encodeURIComponent(product.category)}`}
+            className="hover:text-primary hover:underline"
+          >
+            {product.category}
+          </Link>
+          <span>›</span>
+          <span className="text-textBody truncate max-w-xs">{product.name}</span>
+        </nav>
+
+        {/* 3-column product layout */}
+        <div className="flex flex-col lg:flex-row gap-6 mb-14">
+
+          {/* ── Col 1: Thumbnail strip + main image ── */}
+          <div className="flex gap-3 lg:w-[420px] shrink-0">
+            {/* Thumbnail strip */}
+            <div className="flex flex-col gap-2">
+              {[...Array(4)].map((_, i) => (
+                <div
+                  key={i}
+                  className="w-14 h-14 rounded border-2 border-primary overflow-hidden bg-bgAlt cursor-pointer hover:border-primary transition"
+                >
+                  <img
+                    src={product.image}
+                    alt={product.name}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* Main image */}
+            <div className="flex-1 relative card-premium overflow-hidden bg-bgAlt flex items-center justify-center min-h-[340px]">
+              {discount > 0 && (
+                <div className="absolute top-3 left-3 bg-error text-white text-xs font-semibold px-2 py-1 rounded z-10">
+                  -{discount}%
+                </div>
+              )}
+              <img
+                src={product.image}
+                alt={product.name}
+                className="w-full h-full object-cover"
+              />
             </div>
           </div>
 
-          {/* Product Info */}
-          <div>
-            <div className="mb-4 inline-flex rounded-md bg-accentLight px-2 py-1 text-sm text-primary">
-              {product.category}
-            </div>
+          {/* ── Col 2: Product info ── */}
+          <div className="flex-1 min-w-0">
+            {/* Category tag */}
+            <p className="text-xs font-medium text-primary mb-1">
+              <Link
+                to={`/products?category=${encodeURIComponent(product.category)}`}
+                className="hover:underline"
+              >
+                Visit the {product.category} Store
+              </Link>
+            </p>
 
-            <h1 className="text-4xl font-semibold text-textMain mb-4">
+            {/* Title */}
+            <h1 className="text-2xl font-semibold text-textMain leading-snug mb-3">
               {product.name}
             </h1>
 
-            {/* Rating */}
-            <div className="flex items-center gap-3 mb-6">
-              <div className="flex">
-                {[...Array(5)].map((_, i) => (
-                  <svg
-                    key={i}
-                    className={`w-5 h-5 ${i < Math.floor(product.rating) ? 'text-warning' : 'text-gray-300'}`}
-                    fill="currentColor"
-                    viewBox="0 0 20 20"
-                  >
-                    <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                  </svg>
-                ))}
-              </div>
-              <span className="text-textBody">{product.rating} ({product.reviews} reviews)</span>
+            {/* Rating row */}
+            <div className="flex items-center gap-2 mb-4 pb-4 border-b border-borderSoft">
+              <span className="text-sm font-semibold text-[#007185]">{product.rating}</span>
+              <StarRating rating={product.rating} />
+              <span className="text-sm text-[#007185] hover:underline cursor-pointer">
+                {product.reviews.toLocaleString()} ratings
+              </span>
+              <span className="text-borderSoft">|</span>
+              <Link
+                to={`/products?category=${encodeURIComponent(product.category)}`}
+                className="text-sm text-[#007185] hover:underline"
+              >
+                Search this category
+              </Link>
             </div>
 
-            {/* Price */}
-            <div className="mb-6">
-              <div className="flex items-center gap-4">
-                <span className="text-4xl font-semibold text-textMain">${product.price}</span>
-                <div>
-                  <span className="text-xl text-textMuted line-through block">${product.originalPrice}</span>
-                  <span className="text-sm text-error font-medium">Save ${(product.originalPrice - product.price).toFixed(2)}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Quantity Selector */}
-            <div className="mb-6">
-              <label className="block text-sm font-medium text-textMain mb-2">
-                Quantity
-              </label>
-              <div className="flex items-center gap-4">
-                <div className="flex items-center border border-borderSoft rounded-lg">
-                  <button
-                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                    className="px-4 py-2 hover:bg-bgAlt transition"
-                  >
-                    -
-                  </button>
-                  <span className="px-6 py-2 font-medium text-textMain">{quantity}</span>
-                  <button
-                    onClick={() => setQuantity(quantity + 1)}
-                    className="px-4 py-2 hover:bg-bgAlt transition"
-                  >
-                    +
-                  </button>
-                </div>
-                {product.stock < 10 && (
-                  <span className="text-sm text-warning font-medium">
-                    Only {product.stock} available!
+            {/* Price block */}
+            <div className="mb-5">
+              <div className="flex items-baseline gap-3 mb-1">
+                <span className="text-3xl font-normal text-textMain">
+                  <span className="text-xl align-top leading-7">₹</span>
+                  <span className="font-semibold">{product.price.toLocaleString()}</span>
+                </span>
+                {discount > 0 && (
+                  <span className="text-sm text-textMuted">
+                    M.R.P.:{' '}
+                    <span className="line-through">₹{product.originalPrice.toLocaleString()}</span>
+                    {' '}
+                    <span className="text-error font-medium">({discount}% off)</span>
                   </span>
                 )}
               </div>
+              <p className="text-xs text-textMuted">Inclusive of all taxes</p>
             </div>
 
-            {/* Add to Cart Button */}
-            <button
-              onClick={handleAddToCart}
-              className="w-full btn-primary py-3 mb-4"
-            >
-              {showAdded ? '✓ Added to Cart!' : 'Add to Cart'}
-            </button>
+            {/* Delivery */}
+            <div className="mb-5 text-sm">
+              <div className="flex items-start gap-2 mb-1">
+                <svg className="w-4 h-4 text-success mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+                <span className="text-textBody">
+                  <span className="font-semibold">FREE Delivery</span> on orders over ₹499
+                </span>
+              </div>
+            </div>
 
-            {/* Description */}
-            <div className="rounded-xl border border-borderSoft bg-bgAlt p-6">
-              <h3 className="text-xl font-semibold text-textMain mb-3">Product Description</h3>
-              <p className="text-textBody leading-relaxed mb-4">
-                {product.description}
-              </p>
-              
-              {/* Fake features */}
-              <ul className="space-y-2">
-                <li className="flex items-center gap-2 text-textBody">
-                  <svg className="w-5 h-5 text-success" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                  </svg>
-                  Premium Quality Materials
-                </li>
-                <li className="flex items-center gap-2 text-textBody">
-                  <svg className="w-5 h-5 text-success" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                  </svg>
-                  Free Shipping on Orders Over $50
-                </li>
-                <li className="flex items-center gap-2 text-textBody">
-                  <svg className="w-5 h-5 text-success" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                  </svg>
-                  30-Day Money-Back Guarantee*
-                </li>
+            {/* Description bullets */}
+            <div className="mb-5">
+              <h3 className="text-sm font-semibold text-textMain mb-2">About this item</h3>
+              <ul className="space-y-1.5">
+                {bullets.map((bullet, i) => (
+                  <li key={i} className="flex items-start gap-2 text-sm text-textBody">
+                    <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-textMuted shrink-0" />
+                    {bullet}
+                  </li>
+                ))}
               </ul>
+            </div>
+
+            {/* Stock badge */}
+            <div className="text-sm">
+              {!inStock ? (
+                <span className="text-error font-medium">Out of Stock</span>
+              ) : lowStock ? (
+                <span className="text-warning font-medium">Only {product.stock} left in stock – order soon.</span>
+              ) : (
+                <span className="text-success font-medium">In Stock</span>
+              )}
+            </div>
+          </div>
+
+          {/* ── Col 3: Sticky buy box ── */}
+          <div className="lg:w-[220px] shrink-0">
+            <div className="card-premium p-5 sticky top-20">
+              {/* Price */}
+              <div className="mb-4">
+                <div className="flex items-baseline gap-1">
+                  <span className="text-xl align-top leading-6 text-textMain">₹</span>
+                  <span className="text-3xl font-semibold text-textMain">
+                    {product.price.toLocaleString()}
+                  </span>
+                </div>
+                {discount > 0 && (
+                  <p className="text-xs text-textMuted mt-0.5">
+                    Save ₹{savings}{' '}
+                    <span className="text-error">({discount}% off)</span>
+                  </p>
+                )}
+              </div>
+
+              {/* Delivery */}
+              <p className="text-xs text-textBody mb-1">
+                <span className="font-semibold text-textMain">FREE Delivery</span>
+              </p>
+              <p className="text-xs text-textMuted mb-4">Inclusive of all taxes</p>
+
+              {/* Stock */}
+              <p className={`text-sm font-medium mb-4 ${
+                !inStock ? 'text-error' : lowStock ? 'text-warning' : 'text-success'
+              }`}>
+                {!inStock ? 'Out of Stock' : lowStock ? `Only ${product.stock} left!` : 'In Stock'}
+              </p>
+
+              {/* Quantity */}
+              <div className="mb-3">
+                <label className="text-xs font-medium text-textMain mb-1 block">Quantity:</label>
+                <select
+                  value={quantity}
+                  onChange={(e) => setQuantity(Number(e.target.value))}
+                  className="input-premium w-full text-sm py-1.5"
+                  disabled={!inStock}
+                >
+                  {[...Array(Math.min(product.stock, 10))].map((_, i) => (
+                    <option key={i + 1} value={i + 1}>{i + 1}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Add to Cart */}
+              <button
+                onClick={handleAddToCart}
+                disabled={!inStock}
+                className="w-full py-2.5 rounded-full text-sm font-medium transition mb-2 bg-[#FFD814] hover:bg-[#F7CA00] text-[#0F1111] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {addedToCart ? '✓ Added!' : 'Add to Cart'}
+              </button>
+
+              {/* Buy Now */}
+              <button
+                onClick={handleBuyNow}
+                disabled={!inStock}
+                className="w-full py-2.5 rounded-full text-sm font-medium transition bg-[#FFA41C] hover:bg-[#FA8900] text-[#0F1111] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Buy Now
+              </button>
+
+              {/* Secure transaction note */}
+              <div className="mt-4 flex items-center gap-1.5 text-xs text-textMuted">
+                <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                Secure transaction
+              </div>
             </div>
           </div>
         </div>
@@ -173,8 +306,10 @@ const ProductDetail = () => {
         {/* Related Products */}
         {relatedProducts.length > 0 && (
           <div>
-            <h2 className="text-3xl font-semibold text-textMain mb-6">You May Also Like</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <h2 className="text-xl font-semibold text-textMain mb-5 pb-2 border-b border-borderSoft">
+              Customers who viewed this also viewed
+            </h2>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
               {relatedProducts.map(p => (
                 <ProductCard key={p.id} product={p} />
               ))}
@@ -187,4 +322,3 @@ const ProductDetail = () => {
 };
 
 export default ProductDetail;
-

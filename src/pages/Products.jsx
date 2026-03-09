@@ -49,25 +49,37 @@ const Products = () => {
       filtered = filtered.filter((p) => p.category === selectedCategory);
     }
 
-    // Sort
+    // Always sort by darkPatternRating descending first, then apply secondary sort
+    filtered = [...filtered].sort((a, b) => b.darkPatternRating - a.darkPatternRating);
+
+    // Secondary sort
     switch (sortBy) {
       case 'price-low':
-        filtered = [...filtered].sort((a, b) => a.price - b.price);
+        filtered = [...filtered].sort((a, b) =>
+          a.price !== b.price ? a.price - b.price : b.darkPatternRating - a.darkPatternRating
+        );
         break;
       case 'price-high':
-        filtered = [...filtered].sort((a, b) => b.price - a.price);
+        filtered = [...filtered].sort((a, b) =>
+          a.price !== b.price ? b.price - a.price : b.darkPatternRating - a.darkPatternRating
+        );
         break;
       case 'discount':
         filtered = [...filtered].sort((a, b) => {
           const discountA = (a.originalPrice - a.price) / a.originalPrice;
           const discountB = (b.originalPrice - b.price) / b.originalPrice;
-          return discountB - discountA;
+          return discountB !== discountA
+            ? discountB - discountA
+            : b.darkPatternRating - a.darkPatternRating;
         });
         break;
       case 'rating':
-        filtered = [...filtered].sort((a, b) => b.rating - a.rating);
+        filtered = [...filtered].sort((a, b) =>
+          a.rating !== b.rating ? b.rating - a.rating : b.darkPatternRating - a.darkPatternRating
+        );
         break;
       default:
+        // "featured" — darkPatternRating desc is already applied above
         break;
     }
 
