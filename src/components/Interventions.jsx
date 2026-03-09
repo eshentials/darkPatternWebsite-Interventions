@@ -11,7 +11,7 @@ export const StaticIntervention = ({ taskId, text, placement }) => {
   }, [taskId, logIntervention]);
 
   return (
-    <div 
+    <div
       className="my-2 rounded-lg border border-borderSoft bg-accentLight p-3 text-sm text-primary"
       data-intervention-type="static"
       data-task-id={taskId}
@@ -45,7 +45,7 @@ export const TemporalIntervention = ({ taskId, intervention, onDismiss }) => {
   }, []);
 
   return (
-    <div 
+    <div
       className="fixed inset-0 bg-white/75 z-[60] flex items-center justify-center"
       data-intervention-type="temporal"
       data-task-id={taskId}
@@ -55,19 +55,18 @@ export const TemporalIntervention = ({ taskId, intervention, onDismiss }) => {
         <p className="text-textBody mb-6">
           Are you sure you want to proceed with these options?
         </p>
-        
+
         <button
           onClick={() => onDismiss('followed')}
           disabled={countdown > 0}
-          className={`w-full py-3 rounded-lg font-semibold transition ${
-            countdown > 0 
-              ? 'bg-bgAlt text-textMuted cursor-wait' 
+          className={`w-full py-3 rounded-lg font-semibold transition ${countdown > 0
+              ? 'bg-bgAlt text-textMuted cursor-wait'
               : 'bg-primary text-white hover:bg-primaryHover'
-          }`}
+            }`}
         >
           {countdown > 0 ? `Please wait (${countdown}s)` : 'Continue'}
         </button>
-        
+
         <button
           onClick={() => onDismiss('dismissed')} // "Dismissed" here acts as "Go back"
           className="mt-3 w-full text-textMuted hover:text-primary text-sm"
@@ -83,12 +82,12 @@ export const TemporalIntervention = ({ taskId, intervention, onDismiss }) => {
 // Triggered by signals.
 export const PersonalizedIntervention = ({ taskId, intervention, onDismiss }) => {
   return (
-    <div 
+    <div
       className="my-2 rounded-lg border border-borderSoft bg-white p-4 relative"
       data-intervention-type="personalized"
       data-task-id={taskId}
     >
-      <button 
+      <button
         onClick={() => onDismiss('dismissed')}
         className="absolute top-2 right-2 text-textMuted hover:text-primary"
       >
@@ -99,7 +98,7 @@ export const PersonalizedIntervention = ({ taskId, intervention, onDismiss }) =>
         <div>
           <h4 className="font-semibold text-textMain text-sm">Smart Tip</h4>
           <p className="text-textBody text-xs mt-1">
-            We noticed you might be unsure. Did you know you can compare other options before deciding?
+            We noticed you might be unsure, you may want to compare different options.
           </p>
         </div>
       </div>
