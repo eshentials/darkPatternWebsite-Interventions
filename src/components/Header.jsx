@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { products, getCategories } from '../data/products';
+import tasksData from '../data/tasks.json';
 
 const Header = () => {
   const { user, logout, setUserSession } = useAuth();
@@ -22,6 +23,52 @@ const Header = () => {
     'PPG Base': '',
     'Pupil Baseline': '',
   });
+
+  // Task state: each task is 'idle' | 'running' | 'done'
+  const [taskStates, setTaskStates] = useState({ t1: 'idle', t2: 'idle', t3: 'idle' });
+  const [activeModal, setActiveModal] = useState(null); // null | 'task1' | 'task2' | 'task3'
+  const [taskSubmitting, setTaskSubmitting] = useState(false);
+
+  const TASK_CONFIG = {
+    task1: { label: '1', data: tasksData.Task1, startCol: 'C1_T1_TIMESTAMP START', endCol: 'C1_T1_END TIMESTAMP', stateKey: 't1' },
+    task2: { label: '2', data: tasksData.Task2, startCol: 'C1_T2_START TIMESTAMP',  endCol: 'C1_T2_END TIMESTAMP',   stateKey: 't2' },
+    task3: { label: '3', data: tasksData.Task3, startCol: 'C1_T3_START TIMESTAMP',  endCol: 'C1_T3_END TIMESTAMP',   stateKey: 't3' },
+  };
+
+  // Which task button is currently active in the navbar
+  const activeTaskButton = (() => {
+    if (taskStates.t1 === 'idle')    return 'start1';
+    if (taskStates.t1 === 'running') return 'end1';
+    if (taskStates.t2 === 'idle')    return 'start2';
+    if (taskStates.t2 === 'running') return 'end2';
+    if (taskStates.t3 === 'idle')    return 'start3';
+    if (taskStates.t3 === 'running') return 'end3';
+    return 'done';
+  })();
+
+  const updateDbField = async (column, value) => {
+    if (!user || user.key === undefined || user.key === null) return;
+    await fetch('/api/update-db-field', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: user.key, column, value }),
+    });
+  };
+
+  const handleStartTask = async (taskKey) => {
+    const cfg = TASK_CONFIG[taskKey];
+    setTaskSubmitting(true);
+    await updateDbField(cfg.startCol, new Date().toISOString());
+    setTaskStates((prev) => ({ ...prev, [cfg.stateKey]: 'running' }));
+    setActiveModal(null);
+    setTaskSubmitting(false);
+  };
+
+  const handleEndTask = async (taskKey) => {
+    const cfg = TASK_CONFIG[taskKey];
+    await updateDbField(cfg.endCol, new Date().toISOString());
+    setTaskStates((prev) => ({ ...prev, [cfg.stateKey]: 'done' }));
+  };
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -298,6 +345,44 @@ const Header = () => {
 
             {/* Right nav */}
             <div className="flex items-center gap-2 shrink-0">
+              {/* Sequential task buttons */}
+              {activeTaskButton === 'start1' && (
+                <button type="button" onClick={() => setActiveModal('task1')}
+                  className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
+                  Start Task 1
+                </button>
+              )}
+              {activeTaskButton === 'end1' && (
+                <button type="button" onClick={() => handleEndTask('task1')}
+                  className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
+                  End Task 1
+                </button>
+              )}
+              {activeTaskButton === 'start2' && (
+                <button type="button" onClick={() => setActiveModal('task2')}
+                  className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
+                  Start Task 2
+                </button>
+              )}
+              {activeTaskButton === 'end2' && (
+                <button type="button" onClick={() => handleEndTask('task2')}
+                  className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
+                  End Task 2
+                </button>
+              )}
+              {activeTaskButton === 'start3' && (
+                <button type="button" onClick={() => setActiveModal('task3')}
+                  className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
+                  Start Task 3
+                </button>
+              )}
+              {activeTaskButton === 'end3' && (
+                <button type="button" onClick={() => handleEndTask('task3')}
+                  className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
+                  End Task 3
+                </button>
+              )}
+
               {!hasCreatedUser && (
                 <button
                   type="button"
@@ -381,6 +466,48 @@ const Header = () => {
           </div>
         </div>
       </header>
+
+      {activeModal && TASK_CONFIG[activeModal] && (
+        <div className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <h2 className="text-xl font-semibold text-textMain">
+                {TASK_CONFIG[activeModal].data.title}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="text-textMuted hover:text-textMain text-xl leading-none"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            <ul className="space-y-3 mb-6">
+              {TASK_CONFIG[activeModal].data.instructions.map((step, idx) => (
+                <li key={idx} className="flex items-start gap-3 text-sm text-textBody">
+                  <span className="flex-shrink-0 flex items-center justify-center w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-semibold text-xs">
+                    {idx + 1}
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => handleStartTask(activeModal)}
+                disabled={taskSubmitting}
+                className="px-5 py-2.5 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 transition"
+              >
+                {taskSubmitting ? 'Starting…' : 'Start Task'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showCreateUser && (
         <div className="fixed inset-0 z-[70] bg-white/80 flex items-center justify-center p-4">

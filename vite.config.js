@@ -207,6 +207,43 @@ const createUserApiPlugin = () => ({
       }
       // ────────────────────────────────────────────────────────────────────
 
+      // ── /api/update-db-field  ────────────────────────────────────────────
+      if (req.method === 'POST' && req.url === '/api/update-db-field') {
+        try {
+          const { key, column, value } = await parseRequestBody(req);
+          if (key === undefined || key === null || !column) {
+            sendJson(res, 400, { error: 'Missing required fields: key, column' });
+            return;
+          }
+          const dbCsv = await fs.readFile(DATABASE_CSV_PATH, 'utf8');
+          const dbLines = dbCsv.split(/\r?\n/);
+          const dbHeader = parseCsvLine(dbLines[0]);
+          const dbKeyIdx = dbHeader.indexOf('User_Key');
+          const colIdx = dbHeader.indexOf(column);
+          if (colIdx === -1) {
+            sendJson(res, 400, { error: `Column "${column}" not found in database.csv` });
+            return;
+          }
+          const updatedDbLines = dbLines.map((line, i) => {
+            if (i === 0 || !line.trim()) return line;
+            const cols = parseCsvLine(line);
+            if (String(cols[dbKeyIdx]) === String(key)) {
+              while (cols.length <= colIdx) cols.push('');
+              cols[colIdx] = csvEscape(String(value ?? ''));
+              return cols.join(',');
+            }
+            return line;
+          });
+          await fs.writeFile(DATABASE_CSV_PATH, updatedDbLines.join('\n'), 'utf8');
+          sendJson(res, 200, { success: true, key, column, value });
+          return;
+        } catch (error) {
+          sendJson(res, 500, { error: error.message || 'Failed to update field' });
+          return;
+        }
+      }
+      // ────────────────────────────────────────────────────────────────────
+
       // ── /api/update-membership  ──────────────────────────────────────────
       if (req.method === 'POST' && req.url === '/api/update-membership') {
         try {
@@ -322,7 +359,7 @@ const createUserApiPlugin = () => ({
   },
   configurePreviewServer(server) {
     const handler = async (req, res, next) => {
-      if (req.method !== 'POST' || (req.url !== '/api/create-user' && req.url !== '/api/sync-users' && req.url !== '/api/update-membership' && req.url !== '/api/update-extra-product')) {
+      if (req.method !== 'POST' || (req.url !== '/api/create-user' && req.url !== '/api/sync-users' && req.url !== '/api/update-membership' && req.url !== '/api/update-extra-product' && req.url !== '/api/update-db-field')) {
         next();
         return;
       }
@@ -346,6 +383,34 @@ const createUserApiPlugin = () => ({
           sendJson(res, 200, { success: true, key, ExtraProductAdded: 'True' });
           return;
         } catch (error) { sendJson(res, 500, { error: error.message || 'Failed' }); return; }
+      }
+      if (req.url === '/api/update-db-field') {
+        try {
+          const { key, column, value } = await parseRequestBody(req);
+          if (key === undefined || key === null || !column) {
+            sendJson(res, 400, { error: 'Missing required fields: key, column' });
+            return;
+          }
+          const dbCsv = await fs.readFile(DATABASE_CSV_PATH, 'utf8');
+          const dbLines = dbCsv.split(/\r?\n/);
+          const dbHeader = parseCsvLine(dbLines[0]);
+          const dbKeyIdx = dbHeader.indexOf('User_Key');
+          const colIdx = dbHeader.indexOf(column);
+          if (colIdx === -1) { sendJson(res, 400, { error: `Column "${column}" not found in database.csv` }); return; }
+          const updatedDbLines = dbLines.map((line, i) => {
+            if (i === 0 || !line.trim()) return line;
+            const cols = parseCsvLine(line);
+            if (String(cols[dbKeyIdx]) === String(key)) {
+              while (cols.length <= colIdx) cols.push('');
+              cols[colIdx] = csvEscape(String(value ?? ''));
+              return cols.join(',');
+            }
+            return line;
+          });
+          await fs.writeFile(DATABASE_CSV_PATH, updatedDbLines.join('\n'), 'utf8');
+          sendJson(res, 200, { success: true, key, column, value });
+          return;
+        } catch (error) { sendJson(res, 500, { error: error.message || 'Failed to update field' }); return; }
       }
       if (req.url === '/api/update-membership') {
         try {
