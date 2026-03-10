@@ -19,6 +19,11 @@ export const LoggingProvider = ({ children }) => {
   // Running total of unique product descriptions opened
   const [descriptionsCount, setDescriptionsCount] = useState(0);
 
+  // Running total of product pages opened (increments on every visit, including revisits)
+  const [productsViewedCount, setProductsViewedCount] = useState(0);
+  // Timestamp of the very first product page opened this session
+  const [firstProductClickTimestamp, setFirstProductClickTimestamp] = useState(null);
+
   useEffect(() => {
     // Generate or retrieve participant ID
     let id = localStorage.getItem('dpri_participant_id');
@@ -67,6 +72,31 @@ export const LoggingProvider = ({ children }) => {
     console.log(`[DPRI] ${key} = true | descriptionsCount = ${newCount}`);
   };
 
+  /**
+   * Called every time a product detail page mounts.
+   * Increments productsViewedCount on each visit (including revisits to the same product).
+   * Records firstProductClickTimestamp only once per session.
+   */
+  const markProductViewed = (productId) => {
+    const now = new Date().toISOString();
+    const isFirst = firstProductClickTimestamp === null;
+    const newCount = productsViewedCount + 1;
+
+    if (isFirst) setFirstProductClickTimestamp(now);
+    setProductsViewedCount(newCount);
+
+    logEvent('product_view', 'product_page_opened', null, `product-${productId}`, {
+      product_id: productId,
+      productsViewedCount: newCount,
+      firstProductClickTimestamp: isFirst ? now : firstProductClickTimestamp,
+    });
+
+    console.log(
+      `[DPRI] product_view: productId=${productId} | productsViewedCount=${newCount}` +
+      (isFirst ? ` | firstProductClickTimestamp=${now}` : '')
+    );
+  };
+
   const exportLogs = () => {
     return JSON.stringify(logs, null, 2);
   };
@@ -78,6 +108,9 @@ export const LoggingProvider = ({ children }) => {
     markDescriptionRead,
     descriptionReadMap,
     descriptionsCount,
+    markProductViewed,
+    productsViewedCount,
+    firstProductClickTimestamp,
   };
 
   return <LoggingContext.Provider value={value}>{children}</LoggingContext.Provider>;

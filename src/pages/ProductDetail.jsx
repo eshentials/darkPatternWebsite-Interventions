@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { products } from '../data/products';
 import { useCart } from '../context/CartContext';
@@ -42,12 +42,17 @@ const ProductDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
-  const { markDescriptionRead } = useLogger();
+  const { markDescriptionRead, markProductViewed } = useLogger();
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
 
   const product = products.find(p => p.id === parseInt(id));
+
+  // Fire once whenever a product page is mounted (including navigating between products)
+  useEffect(() => {
+    if (product) markProductViewed(product.id);
+  }, [product?.id]);
 
   if (!product) {
     return (
