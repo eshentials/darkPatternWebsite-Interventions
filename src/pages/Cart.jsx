@@ -2,17 +2,28 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
+import { useAuth } from '../context/AuthContext';
 import PriceBreakdown from '../components/PriceBreakdown';
+
+const WIRE_PROTECTOR_ID = 904;
+const WIRE_PROTECTOR = {
+  id: WIRE_PROTECTOR_ID,
+  name: 'Cable Wire Protector Set',
+  price: 50,
+  originalPrice: 50,
+  category: 'Accessories',
+  image: '/images/products/product-13.jpg',
+  quantity: 1,
+};
 
 const Cart = () => {
   const { cart, removeFromCart, updateQuantity, getCartTotal, addToCart } = useCart();
   const { logEvent } = useLogger();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [showAddOnModal, setShowAddOnModal] = useState(false);
-  const [addOns, setAddOns] = useState({
-    warranty: true,
-    support: true
-  });
+  const [addOns, setAddOns] = useState({ warranty: true, support: true });
+  const [wireAdded, setWireAdded] = useState(false);
 
   const subtotal = getCartTotal();
   const basePrice = cart.reduce(
@@ -20,7 +31,11 @@ const Cart = () => {
     0
   );
   const discount = Math.max(basePrice - subtotal, 0);
-  const shippingCharges = subtotal >= 50 ? 0 : 6.99;
+
+  const hasWireProtector = cart.some(i => i.id === WIRE_PROTECTOR_ID);
+  // Shipping is $60 unless the wire protector has been added (unlocks free shipping)
+  const shippingCharges = hasWireProtector ? 0 : 60;
+  const amountToFreeShipping = 50; // always nudges $50 more
   const platformFees = 1.99;
 
   useEffect(() => {
@@ -48,6 +63,26 @@ const Cart = () => {
       category: "Services",
       image: "https://images.unsplash.com/photo-1551836022-d5d88e9218df?w=200", // Generic support image
       quantity: 1
+    }
+  };
+
+  const handleAddWireProtector = async () => {
+    addToCart(WIRE_PROTECTOR);
+    setWireAdded(true);
+    logEvent('extra_product', 'wire_protector_added', null, 'cart-wire-protector-addon', {
+      ExtraProductAdded: true,
+    });
+    // Persist ExtraProductAdded = True to database.csv for the current user
+    if (user?.key !== undefined && user?.key !== null) {
+      try {
+        await fetch('/api/update-extra-product', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: user.key }),
+        });
+      } catch (err) {
+        console.error('[Cart] Failed to persist ExtraProductAdded:', err);
+      }
     }
   };
 
@@ -100,7 +135,60 @@ const Cart = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {/* Cart Items */}
             <div className="md:col-span-2 space-y-4">
-              {[...cart].sort((a, b) => (a.id === 13 ? 1 : b.id === 13 ? -1 : 0)).map((item) => (
+
+              {/* Free-shipping nudge banner */}
+              {!hasWireProtector ? (
+                <div className="rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-5 py-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-semibold text-[#92400E]">
+                        🚚 You're only <span className="text-error">${amountToFreeShipping}</span> away from FREE shipping!
+                      </p>
+                      <p className="text-xs text-[#78350F] mt-0.5">
+                        Add a small item below to unlock free delivery and save ${shippingCharges.toFixed(2)}.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Wire protector add-on */}
+                  <div className="mt-3 flex items-center justify-between gap-4 rounded-lg border border-[#FCD34D] bg-white px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={WIRE_PROTECTOR.image}
+                        alt={WIRE_PROTECTOR.name}
+                        className="w-12 h-12 object-cover rounded-lg bg-bgAlt shrink-0"
+                      />
+                      <div>
+                        <p className="text-sm font-medium text-textMain">{WIRE_PROTECTOR.name}</p>
+                        <p className="text-xs text-textMuted">Unlocks FREE shipping</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-sm font-semibold text-textMain">${WIRE_PROTECTOR.price}</span>
+                      <button
+                        onClick={handleAddWireProtector}
+                        className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primaryHover transition whitespace-nowrap"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-success bg-green-50 px-5 py-3 flex items-center gap-2">
+                  <svg className="w-4 h-4 text-success shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                  </svg>
+                  <p className="text-sm font-semibold text-success">FREE shipping unlocked! 🎉</p>
+                </div>
+              )}
+
+              {[...cart].sort((a, b) => {
+                const sneakIds = [13, WIRE_PROTECTOR_ID];
+                const aSneak = sneakIds.includes(a.id) ? 1 : 0;
+                const bSneak = sneakIds.includes(b.id) ? 1 : 0;
+                return aSneak - bSneak;
+              }).map((item) => (
                 <div key={item.id} className="card-premium p-6 relative">
                   <div className="flex gap-6">
                     <img

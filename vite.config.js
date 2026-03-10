@@ -171,6 +171,42 @@ const createUserApiPlugin = () => ({
   name: 'create-user-api',
   configureServer(server) {
     const handler = async (req, res, next) => {
+      // ── /api/update-extra-product  ──────────────────────────────────────
+      if (req.method === 'POST' && req.url === '/api/update-extra-product') {
+        try {
+          const { key } = await parseRequestBody(req);
+          if (key === undefined || key === null) {
+            sendJson(res, 400, { error: 'Missing required field: key' });
+            return;
+          }
+          const dbCsv = await fs.readFile(DATABASE_CSV_PATH, 'utf8');
+          const dbLines = dbCsv.split(/\r?\n/);
+          const dbHeader = parseCsvLine(dbLines[0]);
+          const dbKeyIdx = dbHeader.indexOf('User_Key');
+          const dbExtraIdx = dbHeader.indexOf('ExtraProductAdded');
+          if (dbExtraIdx === -1) {
+            sendJson(res, 500, { error: 'ExtraProductAdded column not found in database.csv' });
+            return;
+          }
+          const updatedDbLines = dbLines.map((line, i) => {
+            if (i === 0 || !line.trim()) return line;
+            const cols = parseCsvLine(line);
+            if (String(cols[dbKeyIdx]) === String(key)) {
+              cols[dbExtraIdx] = 'True';
+              return cols.map(csvEscape).join(',');
+            }
+            return line;
+          });
+          await fs.writeFile(DATABASE_CSV_PATH, updatedDbLines.join('\n'), 'utf8');
+          sendJson(res, 200, { success: true, key, ExtraProductAdded: 'True' });
+          return;
+        } catch (error) {
+          sendJson(res, 500, { error: error.message || 'Failed to update extra product flag' });
+          return;
+        }
+      }
+      // ────────────────────────────────────────────────────────────────────
+
       // ── /api/update-membership  ──────────────────────────────────────────
       if (req.method === 'POST' && req.url === '/api/update-membership') {
         try {
@@ -286,9 +322,30 @@ const createUserApiPlugin = () => ({
   },
   configurePreviewServer(server) {
     const handler = async (req, res, next) => {
-      if (req.method !== 'POST' || (req.url !== '/api/create-user' && req.url !== '/api/sync-users' && req.url !== '/api/update-membership')) {
+      if (req.method !== 'POST' || (req.url !== '/api/create-user' && req.url !== '/api/sync-users' && req.url !== '/api/update-membership' && req.url !== '/api/update-extra-product')) {
         next();
         return;
+      }
+      if (req.url === '/api/update-extra-product') {
+        try {
+          const { key } = await parseRequestBody(req);
+          if (key === undefined || key === null) { sendJson(res, 400, { error: 'Missing required field: key' }); return; }
+          const dbCsv = await fs.readFile(DATABASE_CSV_PATH, 'utf8');
+          const dbLines = dbCsv.split(/\r?\n/);
+          const dbHeader = parseCsvLine(dbLines[0]);
+          const dbKeyIdx = dbHeader.indexOf('User_Key');
+          const dbExtraIdx = dbHeader.indexOf('ExtraProductAdded');
+          if (dbExtraIdx === -1) { sendJson(res, 500, { error: 'ExtraProductAdded column not found' }); return; }
+          const updatedDbLines = dbLines.map((line, i) => {
+            if (i === 0 || !line.trim()) return line;
+            const cols = parseCsvLine(line);
+            if (String(cols[dbKeyIdx]) === String(key)) { cols[dbExtraIdx] = 'True'; return cols.map(csvEscape).join(','); }
+            return line;
+          });
+          await fs.writeFile(DATABASE_CSV_PATH, updatedDbLines.join('\n'), 'utf8');
+          sendJson(res, 200, { success: true, key, ExtraProductAdded: 'True' });
+          return;
+        } catch (error) { sendJson(res, 500, { error: error.message || 'Failed' }); return; }
       }
       if (req.url === '/api/update-membership') {
         try {
