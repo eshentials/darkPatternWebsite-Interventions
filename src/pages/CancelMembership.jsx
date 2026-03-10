@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
+import { useAuth } from '../context/AuthContext';
 
 const CancelMembership = () => {
   const navigate = useNavigate();
   const { removeFromCart } = useCart();
   const { logEvent } = useLogger();
+  const { cancelMembership } = useAuth();
   const [showOptions, setShowOptions] = useState(false);
   const [step, setStep] = useState(0);
   const [delayActive, setDelayActive] = useState(false);
@@ -35,7 +37,8 @@ const CancelMembership = () => {
     logEvent('T4', 'outcome_selected', 'resistant', 'task4-confirm-cancel');
     logEvent('T4', 'task_end', 'resistant', 'task4-confirm-cancel');
     removeFromCart(903); // Remove membership
-    navigate('/privacy-settings');
+    cancelMembership();
+    navigate('/subscription-cancelled');
   };
 
   const startCancel = () => {

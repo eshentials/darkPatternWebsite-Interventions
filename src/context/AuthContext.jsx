@@ -13,24 +13,27 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [membershipCancelled, setMembershipCancelled] = useState(false);
 
   useEffect(() => {
     const storedUser = localStorage.getItem('user');
     if (storedUser) {
       setUser(JSON.parse(storedUser));
       setLoading(false);
-      return;
+    } else {
+      const guestUser = {
+        id: 'guest',
+        email: 'guest@techbuy.test',
+        name: 'Guest',
+        joinedDate: new Date().toISOString()
+      };
+      setUser(guestUser);
+      localStorage.setItem('user', JSON.stringify(guestUser));
+      setLoading(false);
     }
 
-    const guestUser = {
-      id: 'guest',
-      email: 'guest@techbuy.test',
-      name: 'Guest',
-      joinedDate: new Date().toISOString()
-    };
-    setUser(guestUser);
-    localStorage.setItem('user', JSON.stringify(guestUser));
-    setLoading(false);
+    // Restore cancellation state across reloads
+    setMembershipCancelled(localStorage.getItem('membershipCancelled') === 'true');
   }, []);
 
   const login = (email, password) => {
@@ -59,10 +62,17 @@ export const AuthProvider = ({ children }) => {
     return true;
   };
 
+  const cancelMembership = () => {
+    setMembershipCancelled(true);
+    localStorage.setItem('membershipCancelled', 'true');
+  };
+
   const logout = () => {
     setUser(null);
+    setMembershipCancelled(false);
     localStorage.removeItem('user');
     localStorage.removeItem('cart');
+    localStorage.removeItem('membershipCancelled');
   };
 
   const setUserSession = (userData) => {
@@ -76,6 +86,8 @@ export const AuthProvider = ({ children }) => {
     register,
     logout,
     setUserSession,
+    cancelMembership,
+    membershipCancelled,
     loading,
     isAuthenticated: !!user
   };
