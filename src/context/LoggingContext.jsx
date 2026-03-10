@@ -14,6 +14,11 @@ export const LoggingProvider = ({ children }) => {
   const [participantId, setParticipantId] = useState('');
   const [logs, setLogs] = useState([]);
 
+  // Tracks which product descriptions have been opened this session (productId → true)
+  const [descriptionReadMap, setDescriptionReadMap] = useState({});
+  // Running total of unique product descriptions opened
+  const [descriptionsCount, setDescriptionsCount] = useState(0);
+
   useEffect(() => {
     // Generate or retrieve participant ID
     let id = localStorage.getItem('dpri_participant_id');
@@ -29,17 +34,37 @@ export const LoggingProvider = ({ children }) => {
       timestamp: new Date().toISOString(),
       participant_id: participantId,
       task_id: taskId,
-      event_type: eventType, // 'task_start', 'task_end', 'outcome_selected', 'recovery_triggered', 'page_load'
-      outcome_type: outcomeType, // 'manipulative', 'resistant', or null
+      event_type: eventType,
+      outcome_type: outcomeType,
       element_id: elementId,
       ...extraData
     };
 
     console.log('[DPRI Log]', logEntry);
     setLogs(prev => [...prev, logEntry]);
-    
-    // In a real experiment, this would send to a server
-    // For now, we keep it in state/console
+  };
+
+  /**
+   * Called when a product's description accordion is opened.
+   * Sets DescriptionReaditem[productId] = true and increments descriptionsCount,
+   * but only once per product per page session.
+   */
+  const markDescriptionRead = (productId) => {
+    const key = `DescriptionReaditem${productId}`;
+    if (descriptionReadMap[key]) return; // already fired — no-op
+
+    const newMap = { ...descriptionReadMap, [key]: true };
+    const newCount = descriptionsCount + 1;
+
+    setDescriptionReadMap(newMap);
+    setDescriptionsCount(newCount);
+
+    logEvent('description_read', 'description_opened', null, `product-description-${productId}`, {
+      [key]: true,
+      descriptionsCount: newCount,
+    });
+
+    console.log(`[DPRI] ${key} = true | descriptionsCount = ${newCount}`);
   };
 
   const exportLogs = () => {
@@ -49,7 +74,10 @@ export const LoggingProvider = ({ children }) => {
   const value = {
     logEvent,
     exportLogs,
-    participantId
+    participantId,
+    markDescriptionRead,
+    descriptionReadMap,
+    descriptionsCount,
   };
 
   return <LoggingContext.Provider value={value}>{children}</LoggingContext.Provider>;

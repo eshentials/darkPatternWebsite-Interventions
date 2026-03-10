@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { products } from '../data/products';
 import { useCart } from '../context/CartContext';
+import { useLogger } from '../context/LoggingContext';
 import ProductCard from '../components/ProductCard';
 
 const StarRating = ({ rating, size = 'md' }) => {
@@ -41,8 +42,10 @@ const ProductDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
+  const { markDescriptionRead } = useLogger();
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
+  const [descriptionOpen, setDescriptionOpen] = useState(false);
 
   const product = products.find(p => p.id === parseInt(id));
 
@@ -66,6 +69,14 @@ const ProductDetail = () => {
   const handleBuyNow = () => {
     addToCart(product, quantity);
     navigate('/cart');
+  };
+
+  const handleDescriptionToggle = () => {
+    const opening = !descriptionOpen;
+    setDescriptionOpen(opening);
+    if (opening) {
+      markDescriptionRead(product.id);
+    }
   };
 
   const relatedProducts = products
@@ -202,17 +213,38 @@ const ProductDetail = () => {
               </div>
             </div>
 
-            {/* Description bullets */}
-            <div className="mb-5">
-              <h3 className="text-sm font-semibold text-textMain mb-2">About this item</h3>
-              <ul className="space-y-1.5">
-                {bullets.map((bullet, i) => (
-                  <li key={i} className="flex items-start gap-2 text-sm text-textBody">
-                    <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-textMuted shrink-0" />
-                    {bullet}
-                  </li>
-                ))}
-              </ul>
+            {/* Description accordion */}
+            <div className="mb-5 border border-borderSoft rounded-lg overflow-hidden">
+              <button
+                type="button"
+                onClick={handleDescriptionToggle}
+                className="w-full flex items-center justify-between px-4 py-3 bg-bgAlt hover:bg-gray-100 transition text-left"
+              >
+                <span className="text-sm font-semibold text-textMain">
+                  More about this product
+                </span>
+                <svg
+                  className={`w-4 h-4 text-textMuted shrink-0 transition-transform duration-200 ${descriptionOpen ? 'rotate-180' : ''}`}
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+
+              {descriptionOpen && (
+                <div className="px-4 py-4 bg-white border-t border-borderSoft">
+                  <ul className="space-y-2">
+                    {bullets.map((bullet, i) => (
+                      <li key={i} className="flex items-start gap-2 text-sm text-textBody">
+                        <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-textMuted shrink-0" />
+                        {bullet}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
 
             {/* Stock badge */}
