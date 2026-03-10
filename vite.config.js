@@ -8,8 +8,8 @@ const USER_CSV_PATH = path.join(DB_DIR, 'users.csv');
 const DATABASE_CSV_PATH = path.join(DB_DIR, 'database.csv');
 const USER_SCHEMA_PATH = path.join(DB_DIR, 'User.json');
 
-const USER_HEADERS = ['Key', 'Password', 'Age', 'Gender', 'Role', 'PPG Base', 'Pupil Baseline'];
-const USER_INPUT_FIELDS = USER_HEADERS.filter((header) => header !== 'Key');
+const USER_HEADERS = ['Key', 'Password', 'Age', 'Gender', 'Role', 'PPG Base', 'Pupil Baseline', 'isMember'];
+const USER_INPUT_FIELDS = USER_HEADERS.filter((header) => header !== 'Key' && header !== 'isMember');
 const DB_USER_COLUMN_MAP = {
   Key: 'User_Key',
   Password: 'User_Password',
@@ -18,6 +18,7 @@ const DB_USER_COLUMN_MAP = {
   Role: 'User_Role',
   'PPG Base': 'User_PPG Base',
   'Pupil Baseline': 'User_Pupil Baseline',
+  isMember: 'User_isMember',
 };
 
 const ensureFileWithHeader = async (filePath, headerLine) => {
@@ -170,6 +171,59 @@ const createUserApiPlugin = () => ({
   name: 'create-user-api',
   configureServer(server) {
     const handler = async (req, res, next) => {
+      // ── /api/update-membership  ──────────────────────────────────────────
+      if (req.method === 'POST' && req.url === '/api/update-membership') {
+        try {
+          const { key, isMember } = await parseRequestBody(req);
+          if (key === undefined || key === null || isMember === undefined) {
+            sendJson(res, 400, { error: 'Missing required fields: key, isMember' });
+            return;
+          }
+          const memberValue = isMember ? 'True' : 'False';
+
+          // Update users.csv
+          const usersCsv = await fs.readFile(USER_CSV_PATH, 'utf8');
+          const userLines = usersCsv.split(/\r?\n/);
+          const userHeader = parseCsvLine(userLines[0]);
+          const userKeyIdx = userHeader.indexOf('Key');
+          const userIsMemberIdx = userHeader.indexOf('isMember');
+          const updatedUserLines = userLines.map((line, i) => {
+            if (i === 0 || !line.trim()) return line;
+            const cols = parseCsvLine(line);
+            if (String(cols[userKeyIdx]) === String(key)) {
+              cols[userIsMemberIdx] = memberValue;
+              return cols.map(csvEscape).join(',');
+            }
+            return line;
+          });
+          await fs.writeFile(USER_CSV_PATH, updatedUserLines.join('\n'), 'utf8');
+
+          // Update database.csv
+          const dbCsv = await fs.readFile(DATABASE_CSV_PATH, 'utf8');
+          const dbLines = dbCsv.split(/\r?\n/);
+          const dbHeader = parseCsvLine(dbLines[0]);
+          const dbKeyIdx = dbHeader.indexOf('User_Key');
+          const dbIsMemberIdx = dbHeader.indexOf('User_isMember');
+          const updatedDbLines = dbLines.map((line, i) => {
+            if (i === 0 || !line.trim()) return line;
+            const cols = parseCsvLine(line);
+            if (String(cols[dbKeyIdx]) === String(key)) {
+              cols[dbIsMemberIdx] = memberValue;
+              return cols.map(csvEscape).join(',');
+            }
+            return line;
+          });
+          await fs.writeFile(DATABASE_CSV_PATH, updatedDbLines.join('\n'), 'utf8');
+
+          sendJson(res, 200, { success: true, key, isMember: memberValue });
+          return;
+        } catch (error) {
+          sendJson(res, 500, { error: error.message || 'Failed to update membership' });
+          return;
+        }
+      }
+      // ────────────────────────────────────────────────────────────────────
+
       if (req.method !== 'POST' || req.url !== '/api/create-user') {
         if (req.method === 'POST' && req.url === '/api/sync-users') {
           try {
@@ -210,6 +264,7 @@ const createUserApiPlugin = () => ({
           Role: payload.Role,
           'PPG Base': Number(payload['PPG Base']),
           'Pupil Baseline': Number(payload['Pupil Baseline']),
+          isMember: 'True',
         };
 
         const userRow = USER_HEADERS.map((header) => csvEscape(userRecord[header])).join(',');
@@ -221,7 +276,7 @@ const createUserApiPlugin = () => ({
 
         // Keep database.csv aligned with users.csv even if users.csv was edited manually.
         await syncUsersToDatabase();
-        sendJson(res, 200, { success: true, key: nextKey });
+        sendJson(res, 200, { success: true, key: nextKey, isMember: true });
       } catch (error) {
         sendJson(res, 500, { error: error.message || 'Failed to create user' });
       }
@@ -231,9 +286,48 @@ const createUserApiPlugin = () => ({
   },
   configurePreviewServer(server) {
     const handler = async (req, res, next) => {
-      if (req.method !== 'POST' || (req.url !== '/api/create-user' && req.url !== '/api/sync-users')) {
+      if (req.method !== 'POST' || (req.url !== '/api/create-user' && req.url !== '/api/sync-users' && req.url !== '/api/update-membership')) {
         next();
         return;
+      }
+      if (req.url === '/api/update-membership') {
+        try {
+          const { key, isMember } = await parseRequestBody(req);
+          if (key === undefined || key === null || isMember === undefined) {
+            sendJson(res, 400, { error: 'Missing required fields: key, isMember' });
+            return;
+          }
+          const memberValue = isMember ? 'True' : 'False';
+          const usersCsv = await fs.readFile(USER_CSV_PATH, 'utf8');
+          const userLines = usersCsv.split(/\r?\n/);
+          const userHeader = parseCsvLine(userLines[0]);
+          const userKeyIdx = userHeader.indexOf('Key');
+          const userIsMemberIdx = userHeader.indexOf('isMember');
+          const updatedUserLines = userLines.map((line, i) => {
+            if (i === 0 || !line.trim()) return line;
+            const cols = parseCsvLine(line);
+            if (String(cols[userKeyIdx]) === String(key)) { cols[userIsMemberIdx] = memberValue; return cols.map(csvEscape).join(','); }
+            return line;
+          });
+          await fs.writeFile(USER_CSV_PATH, updatedUserLines.join('\n'), 'utf8');
+          const dbCsv = await fs.readFile(DATABASE_CSV_PATH, 'utf8');
+          const dbLines = dbCsv.split(/\r?\n/);
+          const dbHeader = parseCsvLine(dbLines[0]);
+          const dbKeyIdx = dbHeader.indexOf('User_Key');
+          const dbIsMemberIdx = dbHeader.indexOf('User_isMember');
+          const updatedDbLines = dbLines.map((line, i) => {
+            if (i === 0 || !line.trim()) return line;
+            const cols = parseCsvLine(line);
+            if (String(cols[dbKeyIdx]) === String(key)) { cols[dbIsMemberIdx] = memberValue; return cols.map(csvEscape).join(','); }
+            return line;
+          });
+          await fs.writeFile(DATABASE_CSV_PATH, updatedDbLines.join('\n'), 'utf8');
+          sendJson(res, 200, { success: true, key, isMember: memberValue });
+          return;
+        } catch (error) {
+          sendJson(res, 500, { error: error.message || 'Failed to update membership' });
+          return;
+        }
       }
       // Reuse dev middleware behavior while running vite preview.
       if (req.url === '/api/sync-users') {
@@ -271,6 +365,7 @@ const createUserApiPlugin = () => ({
           Role: payload.Role,
           'PPG Base': Number(payload['PPG Base']),
           'Pupil Baseline': Number(payload['Pupil Baseline']),
+          isMember: 'True',
         };
         const userRow = USER_HEADERS.map((header) => csvEscape(userRecord[header])).join(',');
         await fs.appendFile(USER_CSV_PATH, `${userRow}\n`, 'utf8');
@@ -278,7 +373,7 @@ const createUserApiPlugin = () => ({
         const dbRow = buildDbRowFromUserRecord(dbHeaders, userRecord);
         await fs.appendFile(DATABASE_CSV_PATH, `${dbRow.join(',')}\n`, 'utf8');
         await syncUsersToDatabase();
-        sendJson(res, 200, { success: true, key: nextKey });
+        sendJson(res, 200, { success: true, key: nextKey, isMember: true });
       } catch (error) {
         sendJson(res, 500, { error: error.message || 'Failed to create user' });
       }
