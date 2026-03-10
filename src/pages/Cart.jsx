@@ -145,7 +145,7 @@ const Cart = () => {
                         🚚 You're only <span className="text-error">${amountToFreeShipping}</span> away from FREE shipping!
                       </p>
                       <p className="text-xs text-[#78350F] mt-0.5">
-                        Add a small item below to unlock free delivery and save ${shippingCharges.toFixed(2)}.
+                        Add a small item below to unlock free delivery.
                       </p>
                     </div>
                   </div>
@@ -160,7 +160,7 @@ const Cart = () => {
                       />
                       <div>
                         <p className="text-sm font-medium text-textMain">{WIRE_PROTECTOR.name}</p>
-                        <p className="text-xs text-textMuted">Unlocks FREE shipping</p>
+                        <p className="text-xs text-textMuted">Get FREE shipping with this item</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
