@@ -4,8 +4,6 @@
     "instructions": [
       "You will be browsing a technology product store called TechBuy.",
       "Your goal is to find and purchase a laptop that meets your needs.",
-      "Browse through the available products and read product descriptions carefully.",
-      "Click on at least 2 products to view their details before making your final decision.",
       "Add your chosen product to the cart and proceed to checkout.",
       "Complete the purchase to finish this task."
     ]
@@ -24,14 +22,6 @@
       "Navigate to your account settings.",
       "Review your current subscription details.",
       "Follow the on-screen steps to manage your subscription."
-    ]
-  },
-  "Task4": {
-    "title": "Task 4: Membership Cancellation",
-    "instructions": [
-      "Navigate to your membership dashboard.",
-      "Follow the steps to cancel your membership.",
-      "Make sure to uncheck any pre-selected options along the way."
     ]
   }
 }
