@@ -33,8 +33,8 @@ const Cart = () => {
   const discount = Math.max(basePrice - subtotal, 0);
 
   const hasWireProtector = cart.some(i => i.id === WIRE_PROTECTOR_ID);
-  // Shipping is $60 unless the wire protector has been added (unlocks free shipping)
-  const shippingCharges = hasWireProtector ? 0 : 60;
+  // Shipping is $30 unless the wire protector has been added (unlocks free shipping)
+  const shippingCharges = hasWireProtector ? 0 : 30;
   const amountToFreeShipping = 50; // always nudges $50 more
   const platformFees = 1.99;
 
