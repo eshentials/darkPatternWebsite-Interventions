@@ -6,10 +6,10 @@ import { useLogger } from '../context/LoggingContext';
 import ProductCard from '../components/ProductCard';
 
 const StarRating = ({ rating, size = 'md' }) => {
-  const full  = Math.floor(rating);
-  const half  = rating % 1 >= 0.5;
+  const full = Math.floor(rating);
+  const half = rating % 1 >= 0.5;
   const empty = 5 - full - (half ? 1 : 0);
-  const cls   = size === 'sm' ? 'w-3.5 h-3.5' : 'w-5 h-5';
+  const cls = size === 'sm' ? 'w-3.5 h-3.5' : 'w-5 h-5';
 
   return (
     <div className="flex items-center">
@@ -89,16 +89,10 @@ const ProductDetail = () => {
     .slice(0, 4);
 
   const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
-  const savings  = (product.originalPrice - product.price).toLocaleString();
+  const savings = (product.originalPrice - product.price).toLocaleString();
 
-  // Split description into bullet points on ". " or " | "
-  const bullets = product.description
-    .split(/\.\s+|(?<=\w)\.\s*$|\s*\|\s*/)
-    .map(s => s.replace(/\.$/, '').trim())
-    .filter(Boolean);
-
-  const inStock    = product.stock > 0;
-  const lowStock   = product.stock > 0 && product.stock < 6;
+  const inStock = product.stock > 0;
+  const lowStock = product.stock > 0 && product.stock < 6;
 
   return (
     <div className="min-h-screen bg-white">
@@ -218,39 +212,63 @@ const ProductDetail = () => {
               </div>
             </div>
 
-            {/* Description accordion */}
-            <div className="mb-5 border border-borderSoft rounded-lg overflow-hidden">
-              <button
-                type="button"
-                onClick={handleDescriptionToggle}
-                className="w-full flex items-center justify-between px-4 py-3 bg-bgAlt hover:bg-gray-100 transition text-left"
-              >
-                <span className="text-sm font-semibold text-textMain">
-                  More about this product
-                </span>
-                <svg
-                  className={`w-4 h-4 text-textMuted shrink-0 transition-transform duration-200 ${descriptionOpen ? 'rotate-180' : ''}`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
+            {/* Specifications table */}
+            {product.specifications && (
+              <div className="mb-5 border border-borderSoft rounded-lg overflow-hidden">
+                <button
+                  type="button"
+                  onClick={handleDescriptionToggle}
+                  className="w-full flex items-center justify-between px-4 py-3 bg-bgAlt hover:bg-gray-100 transition text-left"
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
+                  <span className="text-sm font-semibold text-textMain">
+                    Technical Details
+                  </span>
+                  <svg
+                    className={`w-4 h-4 text-textMuted shrink-0 transition-transform duration-200 ${descriptionOpen ? 'rotate-180' : ''}`}
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
 
-              {descriptionOpen && (
-                <div className="px-4 py-4 bg-white border-t border-borderSoft">
-                  <ul className="space-y-2">
-                    {bullets.map((bullet, i) => (
-                      <li key={i} className="flex items-start gap-2 text-sm text-textBody">
-                        <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-textMuted shrink-0" />
-                        {bullet}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
+                {descriptionOpen && (
+                  <div className="border-t border-borderSoft">
+                    <table className="w-full text-sm">
+                      <tbody>
+                        {Object.entries(product.specifications).map(([key, value], index) => (
+                          <tr
+                            key={key}
+                            className={index % 2 === 0 ? 'bg-gray-50' : 'bg-white'}
+                          >
+                            <td className="px-4 py-2.5 font-semibold text-textMain w-2/5 border-r border-borderSoft">
+                              {key}
+                            </td>
+                            <td className="px-4 py-2.5 text-textBody">{value}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* About this item – features list */}
+            {product.features && product.features.length > 0 && (
+              <div className="mb-5">
+                <h3 className="text-sm font-semibold text-textMain mb-3">About this item</h3>
+                <ul className="space-y-2">
+                  {product.features.map((feature, i) => (
+                    <li key={i} className="flex items-start gap-2 text-sm text-textBody">
+                      <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-textMuted shrink-0" />
+                      {feature}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {/* Stock badge */}
             <div className="text-sm">
@@ -290,9 +308,8 @@ const ProductDetail = () => {
               <p className="text-xs text-textMuted mb-4">Inclusive of all taxes</p>
 
               {/* Stock */}
-              <p className={`text-sm font-medium mb-4 ${
-                !inStock ? 'text-error' : lowStock ? 'text-warning' : 'text-success'
-              }`}>
+              <p className={`text-sm font-medium mb-4 ${!inStock ? 'text-error' : lowStock ? 'text-warning' : 'text-success'
+                }`}>
                 {!inStock ? 'Out of Stock' : lowStock ? `Only ${product.stock} left!` : 'In Stock'}
               </p>
 

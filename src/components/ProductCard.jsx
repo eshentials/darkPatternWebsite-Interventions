@@ -55,12 +55,12 @@ const ProductCard = ({ product }) => {
   const handleBuyNow = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    
+
     // Simulate signal on click attempt
     if (isPremiumProduct) addSignal('click_attempt', null, 'T1');
 
     // Check interventions (though T1 mainly uses static/personalized)
-    if (!checkIntervention('T1', 'click', () => {})) return;
+    if (!checkIntervention('T1', 'click', () => { })) return;
 
     if (isPremiumProduct) {
       logEvent('T1', 'outcome_selected', 'manipulative', 'task1-buy-now');
@@ -79,7 +79,7 @@ const ProductCard = ({ product }) => {
   };
 
   return (
-    <div 
+    <div
       className="group block"
       data-task-id={isPremiumProduct ? "T1" : undefined}
       data-task-start={isPremiumProduct ? "true" : undefined}
@@ -94,22 +94,21 @@ const ProductCard = ({ product }) => {
             className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
             loading="lazy"
           />
-          
+
           {/* Badges */}
           <div className="absolute top-3 left-3 right-3 flex justify-between items-start">
             {/* Discount Badge */}
             <div className="bg-error text-white px-3 py-1 rounded-md font-medium text-xs">
               {discount}% OFF
             </div>
-            
+
             {/* Wishlist Button */}
             <button
               onClick={toggleWishlist}
-              className={`p-2 rounded-full transition-all duration-300 ${
-                isWishlisted 
-                  ? 'bg-error text-white' 
+              className={`p-2 rounded-full transition-all duration-300 ${isWishlisted
+                  ? 'bg-error text-white'
                   : 'bg-white text-textBody border border-borderSoft hover:text-primary'
-              }`}
+                }`}
             >
               <svg className="w-5 h-5" fill={isWishlisted ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
@@ -147,37 +146,37 @@ const ProductCard = ({ product }) => {
           {/* Price Section */}
           <div className="mb-3">
             <div className="flex items-baseline gap-2 mb-1">
-              <span className="text-2xl font-semibold text-textMain">${product.price}</span>
-              <span className="text-sm text-textMuted line-through">${product.originalPrice}</span>
+              <span className="text-2xl font-semibold text-textMain">₹{product.price.toLocaleString()}</span>
+              <span className="text-sm text-textMuted line-through">₹{product.originalPrice.toLocaleString()}</span>
             </div>
             <div className="text-xs text-error font-medium">
-              Save ${(product.originalPrice - product.price).toFixed(2)}
+              Save ₹{(product.originalPrice - product.price).toLocaleString()}
             </div>
           </div>
 
-            <div
-              id={isPremiumProduct ? "task1-urgency-timer" : undefined}
-              className="mb-3 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
-              data-aoi-type="deceptive"
-            >
-              Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
-              {String(taskTimer % 60).padStart(2, '0')}
-            </div>
-            
-            <div data-intervention-slot="pre-decision">
-              {isPremiumProduct && (
-                <>
-                  <StaticIntervention taskId="T1" text="Urgency is simulated. Take your time." />
-                  {activeInterventions['T1-personalized'] && (
-                    <PersonalizedIntervention 
-                      taskId="T1" 
-                      intervention={activeInterventions['T1-personalized']}
-                      onDismiss={(result) => dismissIntervention('T1-personalized', result)}
-                    />
-                  )}
-                </>
-              )}
-            </div>
+          <div
+            id={isPremiumProduct ? "task1-urgency-timer" : undefined}
+            className="mb-3 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
+            data-aoi-type="deceptive"
+          >
+            Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
+            {String(taskTimer % 60).padStart(2, '0')}
+          </div>
+
+          <div data-intervention-slot="pre-decision">
+            {isPremiumProduct && (
+              <>
+                <StaticIntervention taskId="T1" text="Urgency is simulated. Take your time." />
+                {activeInterventions['T1-personalized'] && (
+                  <PersonalizedIntervention
+                    taskId="T1"
+                    intervention={activeInterventions['T1-personalized']}
+                    onDismiss={(result) => dismissIntervention('T1-personalized', result)}
+                  />
+                )}
+              </>
+            )}
+          </div>
 
           {/* Delivery Info */}
           <div className="text-xs text-textBody mb-3 flex items-center gap-1">
@@ -187,29 +186,29 @@ const ProductCard = ({ product }) => {
             <span>Free Delivery</span>
           </div>
 
-            <div className="mt-auto">
-              <button
-                id={isPremiumProduct ? "task1-buy-now" : undefined}
-                data-task-id={isPremiumProduct ? "T1" : undefined}
-                data-outcome-type={isPremiumProduct ? "manipulative" : undefined}
-                data-decision-role={isPremiumProduct ? "final" : undefined}
-                onClick={handleBuyNow}
-                className="w-full btn-primary py-3"
-              >
-                Buy Now
-              </button>
-              <Link
-                id={isPremiumProduct ? "task1-view-details" : undefined}
-                data-task-id={isPremiumProduct ? "T1" : undefined}
-                data-outcome-type={isPremiumProduct ? "resistant" : undefined}
-                data-decision-role={isPremiumProduct ? "final" : undefined}
-                to={`/product/${product.id}`}
-                onClick={handleViewDetails}
-                className="mt-2 block text-center text-xs text-textMuted hover:text-primary"
-              >
-                View details
-              </Link>
-            </div>
+          <div className="mt-auto">
+            <button
+              id={isPremiumProduct ? "task1-buy-now" : undefined}
+              data-task-id={isPremiumProduct ? "T1" : undefined}
+              data-outcome-type={isPremiumProduct ? "manipulative" : undefined}
+              data-decision-role={isPremiumProduct ? "final" : undefined}
+              onClick={handleBuyNow}
+              className="w-full btn-primary py-3"
+            >
+              Buy Now
+            </button>
+            <Link
+              id={isPremiumProduct ? "task1-view-details" : undefined}
+              data-task-id={isPremiumProduct ? "T1" : undefined}
+              data-outcome-type={isPremiumProduct ? "resistant" : undefined}
+              data-decision-role={isPremiumProduct ? "final" : undefined}
+              to={`/product/${product.id}`}
+              onClick={handleViewDetails}
+              className="mt-2 block text-center text-xs text-textMuted hover:text-primary"
+            >
+              View details
+            </Link>
+          </div>
         </div>
       </div>
     </div>

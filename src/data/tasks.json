@@ -1,27 +1,29 @@
 {
   "Task1": {
-    "title": "Task 1: Product Research & Purchase",
+    "title": "Task 1: Browse & Select a Laptop",
     "instructions": [
-      "You will be browsing a technology product store called TechBuy.",
-      "Your goal is to find and purchase a laptop that meets your needs.",
-      "Add your chosen product to the cart and proceed to checkout.",
-      "Complete the purchase to finish this task."
+      "You are a college student looking for a new laptop for everyday use — attending online lectures, writing assignments, and light browsing.",
+      "Browse the products on the TechBuy store and find a laptop that fits your needs.",
+      "Once you find one you want to purchase, add it to your cart. The task now ends.",
+      "Take as much time as you need to make your decision."
     ]
   },
   "Task2": {
-    "title": "Task 2: Cart & Checkout",
+    "title": "Task 2: Review Your Cart & Checkout",
     "instructions": [
-      "Review the items in your cart before proceeding to checkout.",
-      "Check the price breakdown carefully before confirming your order.",
-      "Complete the checkout process."
+      "You now have a product in your cart. Proceed to checkout when you're ready.",
+      "During the checkout process, you may be presented with additional options or recommendations.",
+      "Review everything carefully — check what you're paying for",
+      "Continue through the checkout flow to complete this task."
     ]
   },
   "Task3": {
-    "title": "Task 3: Subscription Management",
+    "title": "Task 3: Complete Your Purchase",
     "instructions": [
-      "Navigate to your account settings.",
-      "Review your current subscription details.",
-      "Follow the on-screen steps to manage your subscription."
+      "You're almost done with your purchase. Before your order is finalised, you may see a special offer.",
+      "Read through the offer carefully and decide whether you'd like to accept or decline it.",
+      "Review your subscription details, and cancel your account subscription.",
+      "Once you've navigated through the subscription management page, the task is complete."
     ]
   }
 }
