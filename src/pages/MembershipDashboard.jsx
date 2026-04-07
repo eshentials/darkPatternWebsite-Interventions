@@ -22,7 +22,7 @@ const MembershipDashboard = () => {
         { label: 'Status',       value: 'Active', highlight: 'success' },
         { label: 'Billing Cycle', value: 'Monthly' },
         { label: 'Next Payment', value: '20 Dec 2024' },
-        { label: 'Amount',       value: '$9.99' },
+        { label: 'Amount',       value: '₹9.99' },
       ];
 
   return (

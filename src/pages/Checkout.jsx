@@ -354,7 +354,7 @@ const Checkout = () => {
                         <p className="text-sm font-semibold text-textMain">{item.name}</p>
                         <p className="text-xs text-textMuted">Qty: {item.quantity}</p>
                         <p className="text-sm font-semibold text-textMain">
-                          ${(item.price * item.quantity).toFixed(2)}
+                          ₹{(item.price * item.quantity).toFixed(2)}
                         </p>
                       </div>
                     </div>
@@ -364,12 +364,12 @@ const Checkout = () => {
                 <div className="space-y-2 text-sm mb-6">
                   <div className="flex justify-between text-textBody">
                     <span>Subtotal</span>
-                    <span>${subtotal.toFixed(2)}</span>
+                    <span>₹{subtotal.toFixed(2)}</span>
                   </div>
                   <div className="border-t border-borderSoft pt-2 mt-2">
                     <div className="flex justify-between text-lg font-semibold text-textMain">
                       <span>Current Total</span>
-                      <span>${subtotal.toFixed(2)}</span>
+                      <span>₹{subtotal.toFixed(2)}</span>
                     </div>
                   </div>
                 </div>

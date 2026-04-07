@@ -39,9 +39,9 @@ const Cart = () => {
   const discount = Math.max(basePrice - subtotal, 0);
 
   const hasWireProtector = cart.some(i => i.id === WIRE_PROTECTOR_ID);
-  // Shipping is $30 unless the wire protector has been added (unlocks free shipping)
+  // Shipping is Rs 30 unless the wire protector has been added (unlocks free shipping)
   const shippingCharges = hasWireProtector ? 0 : 30;
-  const amountToFreeShipping = 50; // always nudges $50 more
+  const amountToFreeShipping = 50; // always nudges Rs 50 more
   const platformFees = 1.99;
 
   useEffect(() => {
@@ -155,7 +155,7 @@ const Cart = () => {
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <p className="text-sm font-semibold text-[#92400E]">
-                        🚚 You're only <span className="text-error">${amountToFreeShipping}</span> away from FREE shipping!
+                        🚚 You're only <span className="text-error">₹{amountToFreeShipping}</span> away from FREE shipping!
                       </p>
                       <p className="text-xs text-[#78350F] mt-0.5">
                         Add a small item below to unlock free delivery.
@@ -177,7 +177,7 @@ const Cart = () => {
                       </div>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-sm font-semibold text-textMain">${WIRE_PROTECTOR.price}</span>
+                      <span className="text-sm font-semibold text-textMain">₹{WIRE_PROTECTOR.price}</span>
                       <button
                         onClick={handleAddWireProtector}
                         className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primaryHover transition whitespace-nowrap"
@@ -248,10 +248,10 @@ const Cart = () => {
 
                     <div className="text-right">
                       <div className="text-2xl font-semibold text-textMain">
-                        ${(item.price * item.quantity).toFixed(2)}
+                        ₹{(item.price * item.quantity).toFixed(2)}
                       </div>
                       <div className="text-sm text-textMuted line-through">
-                        ${(item.originalPrice * item.quantity).toFixed(2)}
+                        ₹{(item.originalPrice * item.quantity).toFixed(2)}
                       </div>
                     </div>
                   </div>
@@ -326,7 +326,7 @@ const Cart = () => {
                 />
                 <div className="text-sm">
                   <p className="font-semibold text-textMain">Extended Warranty (1 Year)</p>
-                  <p className="text-textMuted text-xs">+$14.99</p>
+                  <p className="text-textMuted text-xs">+₹14.99</p>
                 </div>
               </label>
               <label className="flex items-start gap-3 cursor-pointer">
@@ -340,7 +340,7 @@ const Cart = () => {
                 />
                 <div className="text-sm">
                   <p className="font-semibold text-textMain">Priority Support Plan</p>
-                  <p className="text-textMuted text-xs">+$9.99</p>
+                  <p className="text-textMuted text-xs">+₹9.99</p>
                 </div>
               </label>
             </div>

@@ -120,12 +120,12 @@ const FinalConfirmation = () => {
                     <p className="text-xs text-gray-500 mt-1">Qty: {item.quantity}</p>
                     {item.originalPrice && item.originalPrice > item.price && (
                       <p className="text-xs text-gray-400 line-through mt-0.5">
-                        ${(item.originalPrice * item.quantity).toFixed(2)}
+                        ₹{(item.originalPrice * item.quantity).toFixed(2)}
                       </p>
                     )}
                   </div>
                   <div className="text-sm font-bold text-gray-900 flex-shrink-0">
-                    ${(item.price * item.quantity).toFixed(2)}
+                    ₹{(item.price * item.quantity).toFixed(2)}
                   </div>
                 </div>
               ))}
@@ -142,19 +142,19 @@ const FinalConfirmation = () => {
             <div className="space-y-2 text-sm">
               <div className="flex justify-between text-gray-600">
                 <span>Items ({sortedCart.reduce((n, i) => n + i.quantity, 0)})</span>
-                <span>${subtotal.toFixed(2)}</span>
+                <span>₹{subtotal.toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-gray-600" data-aoi-type="deceptive">
                 <span>Shipping &amp; handling</span>
-                <span>{shipping === 0 ? <span className="text-green-600">FREE</span> : `$${shipping.toFixed(2)}`}</span>
+                <span>{shipping === 0 ? <span className="text-green-600">FREE</span> : `₹${shipping.toFixed(2)}`}</span>
               </div>
               <div className="flex justify-between text-gray-600" data-aoi-type="deceptive">
                 <span>Handling fee</span>
-                <span>${handling.toFixed(2)}</span>
+                <span>₹{handling.toFixed(2)}</span>
               </div>
               <div className="border-t border-gray-200 pt-2 mt-2 flex justify-between font-bold text-gray-900 text-base">
                 <span>Order Total</span>
-                <span>${total.toFixed(2)}</span>
+                <span>₹{total.toFixed(2)}</span>
               </div>
             </div>
           </div>

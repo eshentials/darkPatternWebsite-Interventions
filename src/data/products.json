@@ -83,7 +83,7 @@
       "Display": "14-inch WUXGA (1920 × 1200) IPS | 300 nits | Micro-edge | 16:10 aspect ratio",
       "Graphics": "NVIDIA GeForce RTX 2050 | 4 GB GDDR6 VRAM",
       "Operating System": "Windows 11 Home (64-bit)",
-      "Battery": "51 Wh | Up to 12 hours | 65 W USB-C fast charger (0–50% in 30 min)",
+      "Battery": "51 Wh | Up to 15 hours | 65 W USB-C fast charger (0–50% in 30 min)",
       "Weight": "1.41 kg",
       "Ports": "1x Thunderbolt 4, 1x USB-A 3.2, 1x HDMI 2.0, 1x microSD reader, 1x 3.5 mm audio jack"
     },
@@ -118,7 +118,7 @@
       "Display": "16-inch WUXGA (1920 × 1200) IPS | 300 nits | 100% sRGB | Pantone Validated",
       "Graphics": "NVIDIA GeForce RTX 3050 | 4 GB GDDR6 VRAM",
       "Operating System": "Windows 11 Home (64-bit)",
-      "Battery": "75 Wh | Up to 12 hours | 100 W USB-C adapter",
+      "Battery": "75 Wh | Up to 15 hours | 100 W USB-C adapter",
       "Weight": "1.80 kg",
       "Ports": "1x Thunderbolt 4, 1x USB-C 3.2, 1x USB-A 3.2, 1x HDMI 2.0, 1x microSD reader, 1x 3.5 mm audio jack"
     },

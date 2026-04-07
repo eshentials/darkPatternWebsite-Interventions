@@ -39,30 +39,30 @@ const PriceBreakdown = ({
               +
             </button>
           </div>
-          <span className="text-textMain text-xl font-semibold">${totalAmount.toFixed(2)}</span>
+          <span className="text-textMain text-xl font-semibold">₹{totalAmount.toFixed(2)}</span>
         </div>
 
         {isExpanded && (
           <div className="mt-3 space-y-2 text-sm text-textBody">
             <div className="flex justify-between">
               <span>Base Price</span>
-              <span>${basePrice.toFixed(2)}</span>
+              <span>₹{basePrice.toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
               <span>Discount</span>
-              <span>-${discount.toFixed(2)}</span>
+              <span>-₹{discount.toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
               <span>Price After Discount</span>
-              <span>${priceAfterDiscount.toFixed(2)}</span>
+              <span>₹{priceAfterDiscount.toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
               <span>Shipping Charges</span>
-              <span>${shippingCharges.toFixed(2)}</span>
+              <span>₹{shippingCharges.toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
               <span>Platform Fees</span>
-              <span>${platformFees.toFixed(2)}</span>
+              <span>₹{platformFees.toFixed(2)}</span>
             </div>
           </div>
         )}

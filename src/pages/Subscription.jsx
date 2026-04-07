@@ -78,7 +78,7 @@ const Subscription = () => {
           </p>
 
           <div className="bg-highlightSoft border border-[#FCD34D] rounded-lg p-4 mb-6">
-            <p className="font-semibold text-[#92400E]">Join for $9.99/month</p>
+            <p className="font-semibold text-[#92400E]">Join for ₹9.99/month</p>
           </div>
 
           <div className="flex flex-col gap-3">
