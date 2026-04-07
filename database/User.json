@@ -1,9 +1,9 @@
 {
   "Key": "String",
+  "Password": "String",
   "Age": "Integer",
   "Gender": "String",
   "Role": "String",
   "PPG Base": "Float",
-  "Pupil Baseline": "Float",
-  "isMember": "Boolean"
+  "Pupil Baseline": "Float"
 }
