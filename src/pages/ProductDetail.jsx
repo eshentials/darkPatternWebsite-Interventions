@@ -256,7 +256,9 @@ const ProductDetail = () => {
             )}
 
             {/* About this item – features list */}
-            {product.features && product.features.length > 0 && (
+            {(!product.specifications || Object.keys(product.specifications).length === 0) &&
+              product.features &&
+              product.features.length > 0 && (
               <div className="mb-5">
                 <h3 className="text-sm font-semibold text-textMain mb-3">About this item</h3>
                 <ul className="space-y-2">

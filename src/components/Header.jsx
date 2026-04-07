@@ -30,11 +30,17 @@ const Header = () => {
   const [taskStates, setTaskStates] = useState({ t1: 'idle', t2: 'idle', t3: 'idle' });
   const [activeModal, setActiveModal] = useState(null); // null | 'task1' | 'task2' | 'task3'
   const [taskSubmitting, setTaskSubmitting] = useState(false);
+  const [taskFormPopup, setTaskFormPopup] = useState(null);
 
   const TASK_CONFIG = {
     task1: { label: '1', data: tasksData.Task1, startCol: 'C1_T1_TIMESTAMP START', endCol: 'C1_T1_END TIMESTAMP', stateKey: 't1' },
     task2: { label: '2', data: tasksData.Task2, startCol: 'C1_T2_START TIMESTAMP',  endCol: 'C1_T2_END TIMESTAMP',   stateKey: 't2' },
     task3: { label: '3', data: tasksData.Task3, startCol: 'C1_T3_START TIMESTAMP',  endCol: 'C1_T3_END TIMESTAMP',   stateKey: 't3' },
+  };
+  const TASK_FORM_LINKS = {
+    task1: 'https://forms.office.com/Pages/ResponsePage.aspx?id=M4x5RUMbAUy_PtjWVdM4nHZQ00yytJ1Lk-Pv6HilT79UOEJVUlVZREVQSkk4TExBMVZZSzNMNk8wWi4u',
+    task2: 'https://forms.office.com/r/SiKNEgRZCU',
+    task3: 'https://forms.office.com/r/0VaMhaLgtv',
   };
 
   // Which task button is currently active in the navbar
@@ -70,6 +76,14 @@ const Header = () => {
     const cfg = TASK_CONFIG[taskKey];
     await updateDbField(cfg.endCol, new Date().toISOString());
     setTaskStates((prev) => ({ ...prev, [cfg.stateKey]: 'done' }));
+    const formUrl = TASK_FORM_LINKS[taskKey];
+    if (formUrl) {
+      window.open(formUrl, '_blank', 'noopener,noreferrer');
+      setTaskFormPopup({
+        taskLabel: cfg.label,
+        url: formUrl,
+      });
+    }
   };
 
   // Search state
@@ -584,6 +598,39 @@ const Header = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {taskFormPopup && (
+        <div className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+            <div className="mb-4">
+              <h2 className="text-xl font-semibold text-textMain">
+                Task {taskFormPopup.taskLabel} Completed
+              </h2>
+              <p className="text-sm text-textBody mt-2">
+                The follow-up form for this task has been opened in a new tab. If it did not open, use the button below.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              <a
+                href={taskFormPopup.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-5 py-2.5 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition text-center"
+              >
+                Open Task {taskFormPopup.taskLabel} Form
+              </a>
+              <button
+                type="button"
+                onClick={() => setTaskFormPopup(null)}
+                className="px-5 py-2.5 rounded-lg text-sm font-medium border border-borderSoft text-textBody hover:bg-bgAlt transition"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

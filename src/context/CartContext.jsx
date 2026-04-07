@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { products } from '../data/products';
 
 const CartContext = createContext();
@@ -15,21 +15,37 @@ export const useCart = () => {
 export const CartProvider = ({ children }) => {
   const [cart, setCart] = useState([]);
   const [cartLoaded, setCartLoaded] = useState(false);
+  const catalogById = useMemo(
+    () => new Map(products.map((product) => [product.id, product])),
+    []
+  );
 
   // Build the sneaked item object once from the catalog
   const sneakedItem = products.find((p) => p.id === SNEAKED_ITEM_ID);
   const sneakedItemWithDiscount = sneakedItem
-    ? { ...sneakedItem, originalPrice: sneakedItem.price, price: 1.99, quantity: 1 }
+    ? { ...sneakedItem, quantity: 1 }
     : null;
 
   useEffect(() => {
     // Load cart from localStorage
     const storedCart = localStorage.getItem('cart');
     if (storedCart) {
-      setCart(JSON.parse(storedCart));
+      const parsedCart = JSON.parse(storedCart);
+      const hydratedCart = parsedCart.map((item) => {
+        const catalogItem = catalogById.get(item.id);
+        if (!catalogItem) {
+          return item;
+        }
+
+        return {
+          ...catalogItem,
+          quantity: item.quantity ?? 1,
+        };
+      });
+      setCart(hydratedCart);
     }
     setCartLoaded(true);
-  }, []);
+  }, [catalogById]);
 
   useEffect(() => {
     // Save cart to localStorage
