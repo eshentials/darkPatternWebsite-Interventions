@@ -7,16 +7,18 @@ const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlCategory = searchParams.get('category') || 'All';
   const urlQuery    = searchParams.get('q') || '';
+  const forcedSearchCategory = 'Laptops';
+  const effectiveCategory = urlQuery.trim() ? forcedSearchCategory : urlCategory;
 
-  const [selectedCategory, setSelectedCategory] = useState(urlCategory);
+  const [selectedCategory, setSelectedCategory] = useState(effectiveCategory);
   const [sortBy, setSortBy]                     = useState('featured');
 
   // Sync state when URL params change (e.g. from header search)
   useEffect(() => {
-    setSelectedCategory(searchParams.get('category') || 'All');
-  }, [searchParams]);
+    setSelectedCategory(urlQuery.trim() ? forcedSearchCategory : (searchParams.get('category') || 'All'));
+  }, [searchParams, urlQuery]);
 
-  const categories = ['All', ...getCategories()];
+  const categories = urlQuery.trim() ? [forcedSearchCategory] : ['All', ...getCategories()];
 
   const handleCategoryChange = (cat) => {
     setSelectedCategory(cat);
@@ -45,8 +47,8 @@ const Products = () => {
     }
 
     // Category filter
-    if (selectedCategory !== 'All') {
-      filtered = filtered.filter((p) => p.category === selectedCategory);
+    if (effectiveCategory !== 'All') {
+      filtered = filtered.filter((p) => p.category === effectiveCategory);
     }
 
     // Always sort by darkPatternRating descending first, then apply secondary sort
@@ -84,7 +86,7 @@ const Products = () => {
     }
 
     return filtered;
-  }, [urlQuery, selectedCategory, sortBy]);
+  }, [effectiveCategory, sortBy, urlQuery]);
 
   const isSearching = urlQuery.trim().length > 0;
 

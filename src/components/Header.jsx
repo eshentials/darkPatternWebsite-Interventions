@@ -79,6 +79,7 @@ const Header = () => {
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchRef = useRef(null);
+  const forcedSearchCategory = 'Laptops';
   const allCategories = ['All', ...getCategories()];
 
   // Close dropdowns on outside click
@@ -100,29 +101,8 @@ const Header = () => {
       setShowSuggestions(false);
       return;
     }
-    const q = value.toLowerCase();
-
-    // Build a deduplicated list of matching categories
-    const matchingCategories = allCategories
-      .filter((cat) => {
-        if (cat === 'All') return false;
-        // Respect the selected category filter
-        if (searchCategory !== 'All' && cat !== searchCategory) return false;
-        // Match if the category name contains the query, OR any product in that
-        // category matches the query by name/description
-        return (
-          cat.toLowerCase().includes(q) ||
-          products.some(
-            (p) =>
-              p.category === cat &&
-              (p.name.toLowerCase().includes(q) ||
-                p.description.toLowerCase().includes(q))
-          )
-        );
-      });
-
-    setSuggestions(matchingCategories);
-    setShowSuggestions(matchingCategories.length > 0);
+    setSuggestions([forcedSearchCategory]);
+    setShowSuggestions(true);
   };
 
   const handleSearch = (e) => {
@@ -130,7 +110,7 @@ const Header = () => {
     setShowSuggestions(false);
     const params = new URLSearchParams();
     if (searchQuery.trim()) params.set('q', searchQuery.trim());
-    if (searchCategory !== 'All') params.set('category', searchCategory);
+    params.set('category', forcedSearchCategory);
     navigate(`/products${params.toString() ? '?' + params.toString() : ''}`);
   };
 
@@ -143,24 +123,9 @@ const Header = () => {
   const handleCategorySelect = (cat) => {
     setSearchCategory(cat);
     setShowCategoryDropdown(false);
-    // Re-run category suggestions with the new filter
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchingCategories = allCategories.filter((c) => {
-        if (c === 'All') return false;
-        if (cat !== 'All' && c !== cat) return false;
-        return (
-          c.toLowerCase().includes(q) ||
-          products.some(
-            (p) =>
-              p.category === c &&
-              (p.name.toLowerCase().includes(q) ||
-                p.description.toLowerCase().includes(q))
-          )
-        );
-      });
-      setSuggestions(matchingCategories);
-      setShowSuggestions(matchingCategories.length > 0);
+      setSuggestions([forcedSearchCategory]);
+      setShowSuggestions(true);
     }
   };
 

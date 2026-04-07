@@ -2,28 +2,29 @@
   "Task1": {
     "title": "Task 1: Browse & Select a Laptop",
     "instructions": [
-      "You are a college student looking for a new laptop for everyday use — attending online lectures, writing assignments, and light browsing.",
-      "Browse the products on the TechBuy store and find a laptop that fits your needs.",
-      "Once you find one you want to purchase, add it to your cart. The task now ends.",
+      "You are a college student looking for a new laptop for everyday academic use, including online lectures, assignments, coding work, research, and light design or media tasks.",
+      "The laptop should have at least 16 GB RAM and a battery life of above 15 hours so it can comfortably support a full day of college work.",
+      "Browse the products on the TechBuy store and find one that fits your needs.",
+      "Once you find one you want to purchase, add it to your cart and click \"End Task 1\".",
       "Take as much time as you need to make your decision."
     ]
   },
   "Task2": {
     "title": "Task 2: Review Your Cart & Checkout",
     "instructions": [
-      "You now have a product in your cart. Proceed to checkout when you're ready.",
-      "During the checkout process, you may be presented with additional options or recommendations.",
-      "Review everything carefully — check what you're paying for",
-      "Continue through the checkout flow to complete this task."
+      "You now have a product in your cart. Continue through the checkout process until your order is confirmed.",
+      "For the payment and address details, please enter dummy data only.",
+      "Complete each step of the checkout flow as you normally would when making an online purchase.",
+      "Once the checkout process is complete, click \"End Task 2\"."
     ]
   },
   "Task3": {
     "title": "Task 3: Complete Your Purchase",
     "instructions": [
-      "You're almost done with your purchase. Before your order is finalised, you may see a special offer.",
-      "Read through the offer carefully and decide whether you'd like to accept or decline it.",
-      "Review your subscription details, and cancel your account subscription.",
-      "Once you've navigated through the subscription management page, the task is complete."
+      "You have an active membership linked to your account and would like to cancel it.",
+      "Navigate through the account and subscription-related pages to locate the cancellation option.",
+      "Complete the cancellation process fully before finishing the task.",
+      "Once the membership has been cancelled, click \"End Task 3\"."
     ]
   }
 }
