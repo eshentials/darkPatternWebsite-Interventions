@@ -56,3 +56,19 @@ export const shouldShowIntervention = (level, taskId, type) => {
 export const getInterventionText = (taskId, type) => {
     return getInterventionConfig(taskId, type)?.text ?? '';
 };
+
+export const getPersonalizationRule = (taskId) => {
+    const taskRule = getInterventionConfig(taskId, 'personalized')?.sensorRule ?? {};
+    return {
+        ...DEFAULT_PERSONALIZATION_RULE,
+        ...taskRule,
+        eye: {
+            ...DEFAULT_PERSONALIZATION_RULE.eye,
+            ...(taskRule.eye ?? {}),
+        },
+        ecg: {
+            ...DEFAULT_PERSONALIZATION_RULE.ecg,
+            ...(taskRule.ecg ?? {}),
+        },
+    };
+};
