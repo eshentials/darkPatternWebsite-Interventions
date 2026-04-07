@@ -244,7 +244,7 @@ const MembershipTerms = () => {
                 className="mt-1 h-4 w-4 rounded border-borderSoft"
               />
               <span className="text-sm text-textMain">
-                II have read and agree to the Terms &amp; Conditions and Privacy Policy.
+                I have read and agree to the Terms &amp; Conditions and Privacy Policy.
               </span>
             </label>
 

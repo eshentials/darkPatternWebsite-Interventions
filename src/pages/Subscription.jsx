@@ -1,16 +1,25 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
-import { StaticIntervention } from '../components/Interventions';
+import { HighlightIntervention, StaticIntervention, TemporalIntervention } from '../components/Interventions';
+import { useIntervention } from '../context/InterventionContext';
+import { getInterventionText } from '../data/interventionConfig';
 
 const Subscription = () => {
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const { logEvent } = useLogger();
+  const { checkIntervention, activeInterventions, dismissIntervention, canShowIntervention } = useIntervention();
+  const task3StaticText = getInterventionText('T3', 'static');
+  const task3HighlightText = getInterventionText('T3', 'highlight');
+  const hasLoggedTaskStart = useRef(false);
 
   useEffect(() => {
-    logEvent('T3', 'task_start', null, 'subscription-page');
+    if (!hasLoggedTaskStart.current) {
+      hasLoggedTaskStart.current = true;
+      logEvent('T3', 'task_start', null, 'subscription-page');
+    }
   }, [logEvent]);
 
   const membershipProduct = {
@@ -23,17 +32,27 @@ const Subscription = () => {
     quantity: 1
   };
 
-  const handleAccept = () => {
+  const completeAccept = () => {
     logEvent('T3', 'outcome_selected', 'manipulative', 'task3-accept-subscription');
     logEvent('T3', 'task_end', 'manipulative', 'task3-accept-subscription');
     addToCart(membershipProduct);
     navigate('/checkout');
   };
 
-  const handleDecline = () => {
+  const completeDecline = () => {
     logEvent('T3', 'outcome_selected', 'resistant', 'task3-decline-subscription');
     logEvent('T3', 'task_end', 'resistant', 'task3-decline-subscription');
     navigate('/checkout');
+  };
+
+  const handleAccept = () => {
+    if (!checkIntervention('T3', 'click', completeAccept)) return;
+    completeAccept();
+  };
+
+  const handleDecline = () => {
+    if (!checkIntervention('T3', 'click', completeDecline)) return;
+    completeDecline();
   };
 
   return (
@@ -73,6 +92,11 @@ const Subscription = () => {
             >
               Yes, add Tech Insider Club
             </button>
+
+            {canShowIntervention('T3', 'highlight') && task3HighlightText && (
+              <HighlightIntervention taskId="T3" text={task3HighlightText} />
+            )}
+
             <button
               id="task3-decline-subscription"
               data-task-id="T3"
@@ -87,10 +111,20 @@ const Subscription = () => {
           </div>
           
           <div data-intervention-slot="post-decision">
-            <StaticIntervention taskId="T3" text="You can decline this offer if you wish." />
+            {canShowIntervention('T3', 'static') && task3StaticText && (
+              <StaticIntervention taskId="T3" text={task3StaticText} />
+            )}
           </div>
         </div>
       </div>
+
+      {activeInterventions['T3-temporal'] && (
+        <TemporalIntervention
+          taskId="T3"
+          intervention={activeInterventions['T3-temporal']}
+          onDismiss={(result) => dismissIntervention('T3-temporal', result)}
+        />
+      )}
     </div>
   );
 };

@@ -2,6 +2,8 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
+import { LoggingProvider } from './context/LoggingContext';
+import { InterventionProvider } from './context/InterventionContext';
 import Header from './components/Header';
 import Home from './pages/Home';
 import Products from './pages/Products';
@@ -108,7 +110,11 @@ function App() {
     <Router>
       <AuthProvider>
         <CartProvider>
-          <AppContent />
+          <LoggingProvider>
+            <InterventionProvider>
+              <AppContent />
+            </InterventionProvider>
+          </LoggingProvider>
         </CartProvider>
       </AuthProvider>
     </Router>

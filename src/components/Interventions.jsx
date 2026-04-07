@@ -105,3 +105,21 @@ export const PersonalizedIntervention = ({ taskId, intervention, onDismiss }) =>
     </div>
   );
 };
+
+export const HighlightIntervention = ({ taskId, text }) => {
+  const { logIntervention } = useIntervention();
+
+  useEffect(() => {
+    logIntervention(taskId, 'highlight', 'page_load', 'shown');
+  }, [taskId, logIntervention]);
+
+  return (
+    <div
+      className="mt-3 rounded-lg border border-primary bg-accentLight px-3 py-2 text-sm text-primary"
+      data-intervention-type="highlight"
+      data-task-id={taskId}
+    >
+      {text}
+    </div>
+  );
+};

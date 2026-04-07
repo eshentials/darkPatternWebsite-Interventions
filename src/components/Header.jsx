@@ -2,12 +2,14 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useLogger } from '../context/LoggingContext';
 import { products, getCategories } from '../data/products';
 import tasksData from '../data/tasks.json';
 
 const Header = () => {
   const { user, logout, setUserSession } = useAuth();
   const { getCartItemsCount } = useCart();
+  const { participantId } = useLogger();
   const navigate = useNavigate();
 
   // Modal / menu state
@@ -203,7 +205,10 @@ const Header = () => {
       const response = await fetch('/api/create-user', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formState),
+        body: JSON.stringify({
+          ...formState,
+          participantId,
+        }),
       });
 
       const data = await response.json();
@@ -218,6 +223,8 @@ const Header = () => {
         name: `User ${key}`,
         role: formState.Role,
         key,
+        participantId: data.participantId ?? participantId,
+        interventionLevel: data.interventionLevel ?? 1,
         joinedDate: new Date().toISOString(),
       };
       setUserSession(createdUser);

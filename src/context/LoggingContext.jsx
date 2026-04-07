@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useCallback, useMemo, useState } from 'react';
+import { useAuth } from './AuthContext';
+import {
+  getConditionLabel,
+  getOrCreateParticipantId,
+  getOrCreateSessionId,
+} from '../lib/experiment';
 
 const LoggingContext = createContext();
 
@@ -11,7 +17,9 @@ export const useLogger = () => {
 };
 
 export const LoggingProvider = ({ children }) => {
-  const [participantId, setParticipantId] = useState('');
+  const { user } = useAuth();
+  const [participantId] = useState(() => getOrCreateParticipantId());
+  const [sessionId] = useState(() => getOrCreateSessionId());
   const [logs, setLogs] = useState([]);
 
   // Tracks which product descriptions have been opened this session (productId → true)
@@ -24,20 +32,27 @@ export const LoggingProvider = ({ children }) => {
   // Timestamp of the very first product page opened this session
   const [firstProductClickTimestamp, setFirstProductClickTimestamp] = useState(null);
 
-  useEffect(() => {
-    // Generate or retrieve participant ID
-    let id = localStorage.getItem('dpri_participant_id');
-    if (!id) {
-      id = 'p_' + Math.random().toString(36).substr(2, 9);
-      localStorage.setItem('dpri_participant_id', id);
+  const persistLog = useCallback(async (logEntry) => {
+    try {
+      await fetch('/api/log-event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(logEntry),
+      });
+    } catch (error) {
+      console.error('[LoggingContext] Failed to persist log entry:', error);
     }
-    setParticipantId(id);
   }, []);
 
-  const logEvent = (taskId, eventType, outcomeType = null, elementId = null, extraData = {}) => {
+  const logEvent = useCallback((taskId, eventType, outcomeType = null, elementId = null, extraData = {}) => {
+    const interventionLevel = user?.interventionLevel ?? 1;
     const logEntry = {
       timestamp: new Date().toISOString(),
       participant_id: participantId,
+      session_id: sessionId,
+      user_key: user?.key ?? null,
+      intervention_level: interventionLevel,
+      intervention_condition: getConditionLabel(interventionLevel),
       task_id: taskId,
       event_type: eventType,
       outcome_type: outcomeType,
@@ -47,14 +62,15 @@ export const LoggingProvider = ({ children }) => {
 
     console.log('[DPRI Log]', logEntry);
     setLogs(prev => [...prev, logEntry]);
-  };
+    persistLog(logEntry);
+  }, [participantId, persistLog, sessionId, user?.interventionLevel, user?.key]);
 
   /**
    * Called when a product's description accordion is opened.
    * Sets DescriptionReaditem[productId] = true and increments descriptionsCount,
    * but only once per product per page session.
    */
-  const markDescriptionRead = (productId) => {
+  const markDescriptionRead = useCallback((productId) => {
     const key = `DescriptionReaditem${productId}`;
     if (descriptionReadMap[key]) return; // already fired — no-op
 
@@ -64,20 +80,21 @@ export const LoggingProvider = ({ children }) => {
     setDescriptionReadMap(newMap);
     setDescriptionsCount(newCount);
 
-    logEvent('description_read', 'description_opened', null, `product-description-${productId}`, {
+    logEvent('T1', 'description_opened', null, `product-description-${productId}`, {
+      behavior_stream: 'description_read',
       [key]: true,
       descriptionsCount: newCount,
     });
 
     console.log(`[DPRI] ${key} = true | descriptionsCount = ${newCount}`);
-  };
+  }, [descriptionReadMap, descriptionsCount, logEvent]);
 
   /**
    * Called every time a product detail page mounts.
    * Increments productsViewedCount on each visit (including revisits to the same product).
    * Records firstProductClickTimestamp only once per session.
    */
-  const markProductViewed = (productId) => {
+  const markProductViewed = useCallback((productId) => {
     const now = new Date().toISOString();
     const isFirst = firstProductClickTimestamp === null;
     const newCount = productsViewedCount + 1;
@@ -85,7 +102,8 @@ export const LoggingProvider = ({ children }) => {
     if (isFirst) setFirstProductClickTimestamp(now);
     setProductsViewedCount(newCount);
 
-    logEvent('product_view', 'product_page_opened', null, `product-${productId}`, {
+    logEvent('T1', 'product_page_opened', null, `product-${productId}`, {
+      behavior_stream: 'product_view',
       product_id: productId,
       productsViewedCount: newCount,
       firstProductClickTimestamp: isFirst ? now : firstProductClickTimestamp,
@@ -95,23 +113,37 @@ export const LoggingProvider = ({ children }) => {
       `[DPRI] product_view: productId=${productId} | productsViewedCount=${newCount}` +
       (isFirst ? ` | firstProductClickTimestamp=${now}` : '')
     );
-  };
+  }, [firstProductClickTimestamp, logEvent, productsViewedCount]);
 
-  const exportLogs = () => {
+  const exportLogs = useCallback(() => {
     return JSON.stringify(logs, null, 2);
-  };
+  }, [logs]);
 
-  const value = {
+  const value = useMemo(() => ({
     logEvent,
     exportLogs,
     participantId,
+    sessionId,
+    logs,
     markDescriptionRead,
     descriptionReadMap,
     descriptionsCount,
     markProductViewed,
     productsViewedCount,
     firstProductClickTimestamp,
-  };
+  }), [
+    descriptionReadMap,
+    descriptionsCount,
+    exportLogs,
+    firstProductClickTimestamp,
+    logEvent,
+    logs,
+    markDescriptionRead,
+    markProductViewed,
+    participantId,
+    productsViewedCount,
+    sessionId,
+  ]);
 
   return <LoggingContext.Provider value={value}>{children}</LoggingContext.Provider>;
 };

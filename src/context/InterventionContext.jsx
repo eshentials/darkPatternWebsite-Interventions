@@ -1,5 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { useLogger } from './LoggingContext';
+import { useAuth } from './AuthContext';
+import { getInterventionConfig, shouldShowIntervention } from '../data/interventionConfig';
 
 const InterventionContext = createContext();
 
@@ -13,8 +15,14 @@ export const useIntervention = () => {
 
 export const InterventionProvider = ({ children }) => {
   const { logEvent } = useLogger();
+  const { user } = useAuth();
   const [activeInterventions, setActiveInterventions] = useState({});
   const [signals, setSignals] = useState([]);
+  const interventionLevel = user?.interventionLevel ?? 1;
+
+  const canShowIntervention = useCallback((taskId, type) => {
+    return shouldShowIntervention(interventionLevel, taskId, type);
+  }, [interventionLevel]);
 
   // --- 1. Signal Processing (Personalized) ---
   const addSignal = useCallback((type, value, taskId) => {
@@ -27,7 +35,7 @@ export const InterventionProvider = ({ children }) => {
       
       // Check personalization rule: >= 2 signals in 5s
       const taskSignals = valid.filter(s => s.taskId === taskId);
-      if (taskSignals.length >= 2) {
+      if (canShowIntervention(taskId, 'personalized') && taskSignals.length >= 2) {
         // Trigger personalized intervention if not already triggered
         if (!activeInterventions[`${taskId}-personalized`]) {
           triggerPersonalizedIntervention(taskId, taskSignals);
@@ -35,7 +43,7 @@ export const InterventionProvider = ({ children }) => {
       }
       return valid;
     });
-  }, [activeInterventions]);
+  }, [activeInterventions, canShowIntervention]);
 
   const triggerPersonalizedIntervention = (taskId, triggerSignals) => {
     console.log(`[Intervention] Personalized Triggered for ${taskId}`);
@@ -56,6 +64,7 @@ export const InterventionProvider = ({ children }) => {
   const logIntervention = (taskId, type, reason, action) => {
     // Log via the main logger (custom event type)
     logEvent(taskId, 'intervention_event', null, `intervention-${type}`, {
+      intervention_level: interventionLevel,
       intervention_type: type,
       trigger_reason: reason,
       user_action: action
@@ -64,42 +73,25 @@ export const InterventionProvider = ({ children }) => {
 
   // --- 3. Check & Trigger Logic ---
   const checkIntervention = (taskId, triggerType, onContinue) => {
-    // Check for Temporal Interventions
-    // Logic: If temporal intervention exists for this task/trigger, show it first.
-    // For this experiment, we hardcode the presence of temporal interventions on B.
-    
-    // Example: T2 (Cart) - Click
-    if (taskId === 'T2' && triggerType === 'click') {
-      if (!activeInterventions[`${taskId}-temporal`]) {
-        setActiveInterventions(prev => ({
-          ...prev,
-          [`${taskId}-temporal`]: {
-            type: 'temporal',
-            taskId,
-            visible: true,
-            onComplete: onContinue
-          }
-        }));
-        logIntervention(taskId, 'temporal', triggerType, 'triggered');
-        return false; // Block original action
-      }
-    }
+    const temporalConfig = getInterventionConfig(taskId, 'temporal');
 
-    // Example: T6 (Confirmation) - Click
-    if (taskId === 'T6' && triggerType === 'click') {
-        if (!activeInterventions[`${taskId}-temporal`]) {
-          setActiveInterventions(prev => ({
-            ...prev,
-            [`${taskId}-temporal`]: {
-              type: 'temporal',
-              taskId,
-              visible: true,
-              onComplete: onContinue
-            }
-          }));
-          logIntervention(taskId, 'temporal', triggerType, 'triggered');
-          return false;
+    if (
+      triggerType === 'click' &&
+      temporalConfig &&
+      canShowIntervention(taskId, 'temporal') &&
+      !activeInterventions[`${taskId}-temporal`]
+    ) {
+      setActiveInterventions(prev => ({
+        ...prev,
+        [`${taskId}-temporal`]: {
+          type: 'temporal',
+          taskId,
+          visible: true,
+          onComplete: onContinue
         }
+      }));
+      logIntervention(taskId, 'temporal', triggerType, 'triggered');
+      return false; // Block original action
     }
 
     // If no intervention blocks, proceed
@@ -126,13 +118,15 @@ export const InterventionProvider = ({ children }) => {
     }
   };
 
-  const value = {
+  const value = useMemo(() => ({
     activeInterventions,
     checkIntervention,
     dismissIntervention,
     addSignal,
-    logIntervention
-  };
+    logIntervention,
+    interventionLevel,
+    canShowIntervention,
+  }), [activeInterventions, addSignal, canShowIntervention, interventionLevel]);
 
   return <InterventionContext.Provider value={value}>{children}</InterventionContext.Provider>;
 };

@@ -32,8 +32,15 @@ export const INTERVENTION_MAP = {
         },
         highlight: {
             minLevel: 3,
+            text: 'You can continue without adding the membership.',
         },
     },
+};
+
+export const getInterventionConfig = (taskId, type) => {
+    const taskConfig = INTERVENTION_MAP[taskId];
+    if (!taskConfig) return null;
+    return taskConfig[type] ?? null;
 };
 
 /**
@@ -41,9 +48,11 @@ export const INTERVENTION_MAP = {
  * for the given task at the given level.
  */
 export const shouldShowIntervention = (level, taskId, type) => {
-    const taskConfig = INTERVENTION_MAP[taskId];
-    if (!taskConfig) return false;
-    const entry = taskConfig[type];
+    const entry = getInterventionConfig(taskId, type);
     if (!entry) return false;
     return level >= entry.minLevel;
+};
+
+export const getInterventionText = (taskId, type) => {
+    return getInterventionConfig(taskId, type)?.text ?? '';
 };

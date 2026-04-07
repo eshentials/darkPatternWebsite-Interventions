@@ -1,24 +1,28 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useIntervention } from '../context/InterventionContext';
 import { StaticIntervention, PersonalizedIntervention } from './Interventions';
+import { getInterventionText } from '../data/interventionConfig';
 
 const ProductCard = ({ product }) => {
   const { addToCart } = useCart();
   const { logEvent } = useLogger();
-  const { checkIntervention, activeInterventions, dismissIntervention, addSignal } = useIntervention();
+  const { checkIntervention, activeInterventions, dismissIntervention, addSignal, canShowIntervention } = useIntervention();
   const navigate = useNavigate();
   const [showAdded, setShowAdded] = useState(false);
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [taskTimer, setTaskTimer] = useState(179);
+  const task1StaticText = getInterventionText('T1', 'static');
+  const hasLoggedTaskStart = useRef(false);
 
   const isPremiumProduct = product.name.toLowerCase().includes('laptop') && product.name.toLowerCase().includes('pro');
 
   React.useEffect(() => {
     // Log task start for T1 if this is the premium product being rendered
-    if (isPremiumProduct) {
+    if (isPremiumProduct && !hasLoggedTaskStart.current) {
+      hasLoggedTaskStart.current = true;
       logEvent('T1', 'task_start', null, 'product-card-premium');
     }
   }, [isPremiumProduct, logEvent]);
@@ -154,19 +158,21 @@ const ProductCard = ({ product }) => {
             </div>
           </div>
 
-          <div
-            id={isPremiumProduct ? "task1-urgency-timer" : undefined}
-            className="mb-3 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
-            data-aoi-type="deceptive"
-          >
-            Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
-            {String(taskTimer % 60).padStart(2, '0')}
-          </div>
+          {isPremiumProduct && (
+            <div
+              id="task1-urgency-timer"
+              className="mb-3 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
+              data-aoi-type="deceptive"
+            >
+              Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
+              {String(taskTimer % 60).padStart(2, '0')}
+            </div>
+          )}
 
           <div data-intervention-slot="pre-decision">
-            {isPremiumProduct && (
+            {isPremiumProduct && canShowIntervention('T1', 'static') && task1StaticText && (
               <>
-                <StaticIntervention taskId="T1" text="Urgency is simulated. Take your time." />
+                <StaticIntervention taskId="T1" text={task1StaticText} />
                 {activeInterventions['T1-personalized'] && (
                   <PersonalizedIntervention
                     taskId="T1"

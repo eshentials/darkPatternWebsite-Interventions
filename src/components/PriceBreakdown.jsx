@@ -6,6 +6,7 @@ const PriceBreakdown = ({
   priceAfterDiscount,
   shippingCharges,
   platformFees,
+  onInspect,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [dropDownActivated, setDropDownActivated] = useState(false);
@@ -13,8 +14,14 @@ const PriceBreakdown = ({
   const totalAmount = priceAfterDiscount + shippingCharges + platformFees;
 
   const handleArrowClick = () => {
-    setIsExpanded((prev) => !prev);
-    setDropDownActivated((prev) => (prev ? prev : true));
+    setIsExpanded((prev) => {
+      const next = !prev;
+      if (next && !dropDownActivated) {
+        setDropDownActivated(true);
+        onInspect?.();
+      }
+      return next;
+    });
   };
 
   return (

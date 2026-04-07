@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useAuth } from '../context/AuthContext';
 import PriceBreakdown from '../components/PriceBreakdown';
+import { StaticIntervention, TemporalIntervention } from '../components/Interventions';
+import { useIntervention } from '../context/InterventionContext';
+import { getInterventionText } from '../data/interventionConfig';
 
 const WIRE_PROTECTOR_ID = 904;
 const WIRE_PROTECTOR = {
@@ -20,10 +23,13 @@ const Cart = () => {
   const { cart, removeFromCart, updateQuantity, getCartTotal, addToCart } = useCart();
   const { logEvent } = useLogger();
   const { user } = useAuth();
+  const { checkIntervention, activeInterventions, dismissIntervention, canShowIntervention } = useIntervention();
   const navigate = useNavigate();
+  const task2StaticText = getInterventionText('T2', 'static');
   const [showAddOnModal, setShowAddOnModal] = useState(false);
   const [addOns, setAddOns] = useState({ warranty: true, support: true });
   const [wireAdded, setWireAdded] = useState(false);
+  const hasLoggedTaskStart = useRef(false);
 
   const subtotal = getCartTotal();
   const basePrice = cart.reduce(
@@ -39,7 +45,8 @@ const Cart = () => {
   const platformFees = 1.99;
 
   useEffect(() => {
-    if (showAddOnModal) {
+    if (showAddOnModal && !hasLoggedTaskStart.current) {
+      hasLoggedTaskStart.current = true;
       logEvent('T2', 'task_start', null, 'addon-modal');
     }
   }, [showAddOnModal, logEvent]);
@@ -69,7 +76,7 @@ const Cart = () => {
   const handleAddWireProtector = async () => {
     addToCart(WIRE_PROTECTOR);
     setWireAdded(true);
-    logEvent('extra_product', 'wire_protector_added', null, 'cart-wire-protector-addon', {
+    logEvent('T2', 'wire_protector_added', null, 'cart-wire-protector-addon', {
       ExtraProductAdded: true,
     });
     // Persist ExtraProductAdded = True to database.csv for the current user
@@ -87,6 +94,7 @@ const Cart = () => {
   };
 
   const handleCheckout = () => {
+    hasLoggedTaskStart.current = false;
     setShowAddOnModal(true);
   };
 
@@ -95,7 +103,12 @@ const Cart = () => {
   };
 
   const handleProceedWithAddons = () => {
+    if (!checkIntervention('T2', 'click', completeProceed)) return;
     completeProceed();
+  };
+
+  const handlePriceBreakdownInspect = () => {
+    logEvent('T2', 'price_breakdown_checked', null, 'task2-price-breakdown');
   };
 
   const completeProceed = () => {
@@ -257,6 +270,7 @@ const Cart = () => {
                   priceAfterDiscount={subtotal}
                   shippingCharges={shippingCharges}
                   platformFees={platformFees}
+                  onInspect={handlePriceBreakdownInspect}
                 />
 
                 <button
@@ -293,6 +307,12 @@ const Cart = () => {
             <p className="text-sm text-textBody mb-4">
               Recommended additions for your devices
             </p>
+
+            <div data-intervention-slot="cart-addons-warning">
+              {canShowIntervention('T2', 'static') && task2StaticText && (
+                <StaticIntervention taskId="T2" text={task2StaticText} />
+              )}
+            </div>
 
             <div className="space-y-3 mb-6">
               <label className="flex items-start gap-3 cursor-pointer">
@@ -339,6 +359,14 @@ const Cart = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {activeInterventions['T2-temporal'] && (
+        <TemporalIntervention
+          taskId="T2"
+          intervention={activeInterventions['T2-temporal']}
+          onDismiss={(result) => dismissIntervention('T2-temporal', result)}
+        />
       )}
     </div>
   );

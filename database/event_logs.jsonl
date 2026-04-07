@@ -1,0 +1,6 @@
+
+{"timestamp":"2026-04-07T06:11:10.063Z","participant_id":"p_sttoum5lr","session_id":"s_k24xkbhp3","user_key":null,"intervention_level":1,"intervention_condition":"control","task_id":"T1","event_type":"task_start","outcome_type":null,"element_id":"product-card-premium"}
+{"timestamp":"2026-04-07T06:15:13.755Z","participant_id":"p_sttoum5lr","session_id":"s_k24xkbhp3","user_key":5,"intervention_level":1,"intervention_condition":"control","task_id":"T1","event_type":"task_start","outcome_type":null,"element_id":"product-card-premium"}
+{"timestamp":"2026-04-07T06:15:18.915Z","participant_id":"p_sttoum5lr","session_id":"s_k24xkbhp3","user_key":5,"intervention_level":1,"intervention_condition":"1","task_id":"T1","event_type":"task_start","outcome_type":null,"element_id":"product-card-premium"}
+{"timestamp":"2026-04-07T06:15:23.191Z","participant_id":"p_sttoum5lr","session_id":"s_k24xkbhp3","user_key":null,"intervention_level":1,"intervention_condition":"1","task_id":"T1","event_type":"task_start","outcome_type":null,"element_id":"product-card-premium"}
+{"timestamp":"2026-04-07T06:15:33.930Z","participant_id":"p_sttoum5lr","session_id":"s_k24xkbhp3","user_key":5,"intervention_level":1,"intervention_condition":"1","task_id":"T1","event_type":"task_start","outcome_type":null,"element_id":"product-card-premium"}

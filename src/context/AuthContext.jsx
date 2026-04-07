@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { getOrCreateParticipantId } from '../lib/experiment';
 
 const AuthContext = createContext();
 
@@ -31,6 +32,37 @@ export const AuthProvider = ({ children }) => {
     }
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    const hydrateStudyConfig = async () => {
+      if (!user?.key) return;
+      if (user.interventionLevel && user.participantId) return;
+
+      try {
+        const response = await fetch('/api/get-study-config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: user.key }),
+        });
+        if (!response.ok) return;
+
+        const data = await response.json();
+        if (!data?.success) return;
+
+        const nextUser = {
+          ...user,
+          interventionLevel: data.interventionLevel ?? user.interventionLevel ?? 1,
+          participantId: data.participantId ?? user.participantId ?? getOrCreateParticipantId(),
+        };
+        setUser(nextUser);
+        localStorage.setItem('user', JSON.stringify(nextUser));
+      } catch (error) {
+        console.error('[AuthContext] Failed to hydrate study config:', error);
+      }
+    };
+
+    hydrateStudyConfig();
+  }, [user]);
 
   const login = (email, password) => {
     const userData = {
@@ -67,7 +99,12 @@ export const AuthProvider = ({ children }) => {
 
   const setUserSession = (userData) => {
     // New users always start as members
-    const enriched = { ...userData, isMember: userData.isMember ?? true };
+    const enriched = {
+      ...userData,
+      isMember: userData.isMember ?? true,
+      participantId: userData.participantId ?? getOrCreateParticipantId(),
+      interventionLevel: userData.interventionLevel ?? 1,
+    };
     setUser(enriched);
     localStorage.setItem('user', JSON.stringify(enriched));
   };
