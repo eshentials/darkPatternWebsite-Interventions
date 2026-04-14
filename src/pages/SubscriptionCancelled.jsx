@@ -1,7 +1,24 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const SubscriptionCancelled = () => {
+  const { membershipStatus } = useAuth();
+
+  const messageConfig = membershipStatus === 'paused'
+    ? {
+        title: 'Membership Paused',
+        message: 'Your Tech Insider Club membership is now paused. No fee will be charged, and you can return and resume whenever you want.',
+        primaryLabel: 'View Membership',
+        primaryHref: '/membership-dashboard',
+      }
+    : {
+        title: 'Subscription Cancelled',
+        message: 'Your Tech Insider Club membership has been cancelled and no further charges will be made.',
+        primaryLabel: 'View Membership',
+        primaryHref: '/membership-dashboard',
+      };
+
   return (
     <div className="min-h-screen bg-white flex items-center justify-center px-4">
       <div className="card-premium w-full max-w-lg p-10 text-center">
@@ -11,14 +28,14 @@ const SubscriptionCancelled = () => {
           </svg>
         </div>
 
-        <h1 className="text-2xl font-semibold text-textMain mb-2">Subscription Cancelled</h1>
+        <h1 className="text-2xl font-semibold text-textMain mb-2">{messageConfig.title}</h1>
         <p className="text-textBody mb-8">
-          We're sorry to see you go. Your Tech Insider Club membership has been cancelled and no further charges will be made.
+          {messageConfig.message}
         </p>
 
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <Link to="/membership-dashboard" className="btn-secondary text-sm text-center">
-            View Membership
+          <Link to={messageConfig.primaryHref} className="btn-secondary text-sm text-center">
+            {messageConfig.primaryLabel}
           </Link>
           <Link to="/subscription" className="btn-primary text-sm text-center">
             Upgrade Now

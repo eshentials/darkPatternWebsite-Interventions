@@ -13,11 +13,14 @@ const ProductCard = ({ product }) => {
   const navigate = useNavigate();
   const [showAdded, setShowAdded] = useState(false);
   const [isWishlisted, setIsWishlisted] = useState(false);
-  const [taskTimer, setTaskTimer] = useState(179);
+  const [taskTimer, setTaskTimer] = useState(product.darkPatternRating === 4 ? 59 : 179);
   const task1StaticText = getInterventionText('T1', 'static');
   const hasLoggedTaskStart = useRef(false);
 
   const isPremiumProduct = product.name.toLowerCase().includes('laptop') && product.name.toLowerCase().includes('pro');
+  const hasBestsellerBadge = product.darkPatternRating === 4;
+  const hasChoiceBadge = product.darkPatternRating === 3;
+  const showUrgencyTimer = product.darkPatternRating === 4;
 
   React.useEffect(() => {
     // Log task start for T1 if this is the premium product being rendered
@@ -50,11 +53,13 @@ const ProductCard = ({ product }) => {
   const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
 
   React.useEffect(() => {
+    if (!showUrgencyTimer) return undefined;
+
     const interval = setInterval(() => {
       setTaskTimer((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [showUrgencyTimer]);
 
   const handleBuyNow = (e) => {
     e.preventDefault();
@@ -100,10 +105,22 @@ const ProductCard = ({ product }) => {
           />
 
           {/* Badges */}
-          <div className="absolute top-3 left-3 right-3 flex justify-between items-start">
-            {/* Discount Badge */}
-            <div className="bg-error text-white px-3 py-1 rounded-md font-medium text-xs">
-              {discount}% OFF
+          <div className="absolute top-3 left-3 right-3 flex justify-between items-start gap-2">
+            <div className="flex flex-col items-start gap-2">
+              {/* Discount Badge */}
+              <div className="bg-error text-white px-3 py-1 rounded-md font-medium text-xs">
+                {discount}% OFF
+              </div>
+              {hasBestsellerBadge && (
+                <div className="bg-[#F59E0B] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm">
+                  Bestseller
+                </div>
+              )}
+              {hasChoiceBadge && (
+                <div className="bg-[#111827] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm">
+                  TechBuy's Favourite
+                </div>
+              )}
             </div>
 
             {/* Wishlist Button */}
@@ -158,13 +175,13 @@ const ProductCard = ({ product }) => {
             </div>
           </div>
 
-          {isPremiumProduct && (
+          {showUrgencyTimer && (
             <div
               id="task1-urgency-timer"
               className="mb-3 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
               data-aoi-type="deceptive"
             >
-              Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
+              Selling fast. Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
               {String(taskTimer % 60).padStart(2, '0')}
             </div>
           )}

@@ -46,6 +46,7 @@ const ProductDetail = () => {
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
+  const [urgencyTimer, setUrgencyTimer] = useState(59);
 
   const product = products.find(p => p.id === parseInt(id));
 
@@ -90,9 +91,23 @@ const ProductDetail = () => {
 
   const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100);
   const savings = (product.originalPrice - product.price).toLocaleString();
+  const hasBestsellerBadge = product.darkPatternRating === 4;
+  const hasChoiceBadge = product.darkPatternRating === 3;
+  const showUrgencyTimer = product.darkPatternRating === 4;
 
   const inStock = product.stock > 0;
   const lowStock = product.stock > 0 && product.stock < 6;
+
+  useEffect(() => {
+    if (!showUrgencyTimer) return undefined;
+
+    setUrgencyTimer(59);
+    const interval = setInterval(() => {
+      setUrgencyTimer((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [showUrgencyTimer, product.id]);
 
   return (
     <div className="min-h-screen bg-white">
@@ -165,6 +180,21 @@ const ProductDetail = () => {
               {product.name}
             </h1>
 
+            {(hasBestsellerBadge || hasChoiceBadge) && (
+              <div className="flex items-center gap-2 mb-3">
+                {hasBestsellerBadge && (
+                  <span className="inline-flex rounded-md bg-[#F59E0B] px-3 py-1 text-xs font-semibold text-white shadow-sm">
+                    Bestseller
+                  </span>
+                )}
+                {hasChoiceBadge && (
+                  <span className="inline-flex rounded-md bg-[#111827] px-3 py-1 text-xs font-semibold text-white shadow-sm">
+                    TechBuy's Favourite
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* Rating row */}
             <div className="flex items-center gap-2 mb-4 pb-4 border-b border-borderSoft">
               <span className="text-sm font-semibold text-[#007185]">{product.rating}</span>
@@ -199,6 +229,13 @@ const ProductDetail = () => {
               </div>
               <p className="text-xs text-textMuted">Inclusive of all taxes</p>
             </div>
+
+            {showUrgencyTimer && (
+              <div className="mb-5 bg-highlightSoft border border-[#FCD34D] rounded-lg px-4 py-3 text-sm font-medium text-[#92400E]">
+                Selling fast. Offer expires in {String(Math.floor(urgencyTimer / 60)).padStart(2, '0')}:
+                {String(urgencyTimer % 60).padStart(2, '0')}
+              </div>
+            )}
 
             {/* Delivery */}
             <div className="mb-5 text-sm">

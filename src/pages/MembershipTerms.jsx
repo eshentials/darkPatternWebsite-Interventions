@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const termsData = [
   { type: 'h1', text: 'Membership Cancellation Terms and Conditions' },
@@ -136,6 +137,7 @@ function renderTerms() {
 
 const MembershipTerms = () => {
   const navigate = useNavigate();
+  const { markMembershipPending } = useAuth();
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [emailConsent, setEmailConsent] = useState(false);
 
@@ -147,6 +149,7 @@ const MembershipTerms = () => {
   };
 
   const handleProceed = () => {
+    markMembershipPending();
     navigate('/membership-pause-prompt');
   };
 

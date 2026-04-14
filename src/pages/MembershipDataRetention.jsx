@@ -1,8 +1,24 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const MembershipDataRetention = () => {
   const navigate = useNavigate();
+  const { markMembershipPending, pauseMembership, cancelMembership } = useAuth();
+
+  useEffect(() => {
+    markMembershipPending();
+  }, [markMembershipPending]);
+
+  const handlePauseAccount = () => {
+    pauseMembership();
+    navigate('/subscription-cancelled');
+  };
+
+  const handleDeleteAccount = async () => {
+    await cancelMembership();
+    navigate('/subscription-cancelled');
+  };
 
   return (
     <div className="min-h-screen bg-white flex items-start justify-center px-4 py-8">
@@ -13,70 +29,66 @@ const MembershipDataRetention = () => {
         <h2 className="mt-2 text-2xl font-medium text-textMain">Your Account Is Almost Closed</h2>
 
         <p className="mt-4 text-textBody leading-relaxed">
-          You're about to remove the account you've built - including your preferences, saved items, and order
-          history.
+          You were so close to unlocking a free 6-month subscription through your reward points.
         </p>
         <p className="mt-2 text-textBody leading-relaxed">
-          Once removed, this information may not be recoverable, and returning members typically need to set up their
-          accounts again.
+          If you delete your account now, all of your points will be lost and your balance will reset to 0 if you ever
+          return.
         </p>
 
         <div className="mt-5 rounded-lg bg-highlightSoft p-4">
-          <p className="text-lg font-semibold text-textMain">Keep Everything Ready for Your Return - Only ₹10</p>
-          <p className="mt-2 text-sm text-textBody">For a small ₹10 Auto-Rebate Data Fee, we can securely preserve:</p>
+          <p className="text-lg font-semibold text-textMain">Pause Instead and Keep Your Progress</p>
+          <p className="mt-2 text-sm text-textBody">If you are unsure, you can pause your account at no cost and:</p>
           <ul className="mt-2 space-y-1 text-sm text-textBody">
-            <li>✓ Your saved addresses</li>
-            <li>✓ Your order history</li>
-            <li>✓ Your product preferences</li>
-            <li>✓ Your saved carts and lists</li>
-            <li>✓ Faster checkout next time</li>
+            <li>✓ Keep all of your existing points</li>
+            <li>✓ Return later and resume whenever you want</li>
+            <li>✓ Keep your membership history and account setup</li>
+            <li>✓ Avoid starting again from 0</li>
+            <li>✓ Pay no fee while the account is paused</li>
           </ul>
-          <p className="mt-2 text-sm text-textBody">
-            If you subscribe again later, you'll receive a concession on the New Joinee Fee.
-          </p>
         </div>
 
         <p className="mt-4 text-sm text-textBody">
-          Most members choose to keep their data so their account is ready if they return.
+          Many members choose to pause instead of delete when they are close to a milestone reward.
           <br />
-          You've already spent time setting up your account - preserving it avoids starting over.
+          Deleting now means giving up your current points progress and rebuilding it from scratch later.
         </p>
 
         <div className="mt-4">
-          <h3 className="text-sm font-semibold text-textMain">If You Continue Without Data Retention</h3>
+          <h3 className="text-sm font-semibold text-textMain">If You Delete Your Account</h3>
           <ul className="mt-2 space-y-1 text-sm text-textBody">
-            <li>• Saved preferences may be removed</li>
-            <li>• Purchase history access may be lost</li>
-            <li>• Personalized recommendations may reset</li>
-            <li>• Stored addresses may disappear</li>
-            <li>• Rejoining concessions may not apply</li>
+            <li>• Your reward points will be removed immediately</li>
+            <li>• Your progress toward the free 6-month subscription will be lost</li>
+            <li>• Your points balance will return to 0</li>
+            <li>• You will need to start over if you come back later</li>
+            <li>• Saved account progress may no longer be available</li>
           </ul>
         </div>
 
         <div className="mt-6 text-center">
           <button
             type="button"
-            onClick={() => navigate('/subscription-cancelled')}
+            onClick={handlePauseAccount}
             className="w-full rounded-lg bg-primary hover:bg-primaryHover text-white px-6 py-3.5 font-medium"
           >
-            Keep My Data Active for ₹10
+            Pause My Account Instead
           </button>
           <p className="mt-2 text-xs text-textMuted">
-            Preserve my account and receive future rejoining concession
+            Keep my points, pay no fee, and resume whenever I want
           </p>
 
           <button
             type="button"
-            onClick={() => navigate('/subscription-cancelled')}
+            onClick={handleDeleteAccount}
             className="mt-3 text-sm px-4 py-2 text-textMuted hover:text-textBody"
           >
-            Cancel Anyway
+            Delete Account Anyway
           </button>
-          <p className="mt-1 text-xs text-textMuted">My data may not be recoverable</p>
+          <p className="mt-1 text-xs text-textMuted">I understand my points will be reset to 0</p>
         </div>
 
         <p className="mt-5 text-center text-xs text-textMuted">
-          Data retention helps ensure a smoother return experience for inactive members.
+          Pausing keeps the door open without charging you and protects the progress you have already built.
         </p>
       </div>
     </div>

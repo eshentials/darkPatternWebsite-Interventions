@@ -2,6 +2,19 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { getOrCreateParticipantId } from '../lib/experiment';
 
 const AuthContext = createContext();
+const DEFAULT_MEMBERSHIP_STATUS = 'active';
+
+const normalizeMembershipUser = (userData = {}) => {
+  const membershipStatus = userData.membershipStatus ?? (
+    userData.isMember === false ? 'cancelled' : DEFAULT_MEMBERSHIP_STATUS
+  );
+
+  return {
+    ...userData,
+    membershipStatus,
+    isMember: membershipStatus !== 'cancelled',
+  };
+};
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
@@ -18,15 +31,15 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const storedUser = localStorage.getItem('user');
     if (storedUser) {
-      setUser(JSON.parse(storedUser));
+      setUser(normalizeMembershipUser(JSON.parse(storedUser)));
     } else {
-      const guestUser = {
+      const guestUser = normalizeMembershipUser({
         id: 'guest',
         email: 'guest@techbuy.test',
         name: 'Guest',
         joinedDate: new Date().toISOString(),
         isMember: true,
-      };
+      });
       setUser(guestUser);
       localStorage.setItem('user', JSON.stringify(guestUser));
     }
@@ -49,11 +62,11 @@ export const AuthProvider = ({ children }) => {
         const data = await response.json();
         if (!data?.success) return;
 
-        const nextUser = {
+        const nextUser = normalizeMembershipUser({
           ...user,
           interventionLevel: data.interventionLevel ?? user.interventionLevel ?? 1,
           participantId: data.participantId ?? user.participantId ?? getOrCreateParticipantId(),
-        };
+        });
         setUser(nextUser);
         localStorage.setItem('user', JSON.stringify(nextUser));
       } catch (error) {
@@ -65,26 +78,26 @@ export const AuthProvider = ({ children }) => {
   }, [user]);
 
   const login = (email, password) => {
-    const userData = {
+    const userData = normalizeMembershipUser({
       id: Math.random().toString(36).substr(2, 9),
       email,
       name: email.split('@')[0],
       joinedDate: new Date().toISOString(),
       isMember: true,
-    };
+    });
     setUser(userData);
     localStorage.setItem('user', JSON.stringify(userData));
     return true;
   };
 
   const register = (email, password, name) => {
-    const userData = {
+    const userData = normalizeMembershipUser({
       id: Math.random().toString(36).substr(2, 9),
       email,
       name: name || email.split('@')[0],
       joinedDate: new Date().toISOString(),
       isMember: true,
-    };
+    });
     setUser(userData);
     localStorage.setItem('user', JSON.stringify(userData));
     return true;
@@ -99,15 +112,33 @@ export const AuthProvider = ({ children }) => {
 
   const setUserSession = (userData) => {
     // New users always start as members
-    const enriched = {
+    const enriched = normalizeMembershipUser({
       ...userData,
       isMember: userData.isMember ?? true,
+      membershipStatus: userData.membershipStatus ?? DEFAULT_MEMBERSHIP_STATUS,
       participantId: userData.participantId ?? getOrCreateParticipantId(),
       interventionLevel: userData.interventionLevel ?? 1,
-    };
+    });
     setUser(enriched);
     localStorage.setItem('user', JSON.stringify(enriched));
   };
+
+  const updateMembershipStatusLocally = (nextStatus) => {
+    if (!user) return null;
+    if (user.membershipStatus === nextStatus) return user;
+
+    const updated = normalizeMembershipUser({
+      ...user,
+      membershipStatus: nextStatus,
+    });
+    setUser(updated);
+    localStorage.setItem('user', JSON.stringify(updated));
+    return updated;
+  };
+
+  const markMembershipPending = () => updateMembershipStatusLocally('pending');
+
+  const pauseMembership = () => updateMembershipStatusLocally('paused');
 
   /**
    * Marks the current user's membership as cancelled.
@@ -118,9 +149,8 @@ export const AuthProvider = ({ children }) => {
   const cancelMembership = async () => {
     if (!user) return;
 
-    const updated = { ...user, isMember: false };
-    setUser(updated);
-    localStorage.setItem('user', JSON.stringify(updated));
+    const updated = updateMembershipStatusLocally('cancelled');
+    if (!updated) return;
 
     // Only call the API when a real (non-guest) user key exists
     if (user.key !== undefined && user.key !== null) {
@@ -137,7 +167,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   // Derived: true when membership has been explicitly cancelled
-  const membershipCancelled = user ? user.isMember === false : false;
+  const membershipStatus = user?.membershipStatus ?? DEFAULT_MEMBERSHIP_STATUS;
+  const membershipCancelled = membershipStatus === 'cancelled';
 
   const value = {
     user,
@@ -145,7 +176,10 @@ export const AuthProvider = ({ children }) => {
     register,
     logout,
     setUserSession,
+    markMembershipPending,
+    pauseMembership,
     cancelMembership,
+    membershipStatus,
     membershipCancelled,
     loading,
     isAuthenticated: !!user,
