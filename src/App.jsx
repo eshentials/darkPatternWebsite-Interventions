@@ -4,6 +4,7 @@ import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { LoggingProvider } from './context/LoggingContext';
 import { InterventionProvider } from './context/InterventionContext';
+import { WatchProvider } from './context/WatchContext';
 import Header from './components/Header';
 import Home from './pages/Home';
 import Products from './pages/Products';
@@ -112,7 +113,9 @@ function App() {
         <CartProvider>
           <LoggingProvider>
             <InterventionProvider>
-              <AppContent />
+              <WatchProvider>
+                <AppContent />
+              </WatchProvider>
             </InterventionProvider>
           </LoggingProvider>
         </CartProvider>

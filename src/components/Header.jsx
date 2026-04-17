@@ -501,9 +501,6 @@ const Header = () => {
             <div className="mb-4 flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-xl font-semibold text-textMain">Create User</h2>
-                <p className="text-sm text-textBody mt-1">
-                  This form follows the `User.json` schema and writes to `users.csv` and `database.csv`.
-                </p>
               </div>
               <button
                 type="button"

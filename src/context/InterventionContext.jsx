@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useLogger } from './LoggingContext';
 import { useAuth } from './AuthContext';
 import { getInterventionConfig, shouldShowIntervention } from '../data/interventionConfig';
@@ -19,6 +19,10 @@ export const InterventionProvider = ({ children }) => {
   const [activeInterventions, setActiveInterventions] = useState({});
   const [signals, setSignals] = useState([]);
   const interventionLevel = user?.interventionLevel ?? 1;
+
+  // Watch stress state — updated via submitWatchStress from WatchContext
+  const [watchStress, setWatchStress] = useState({ level: 'Not Stressed', score: 0, elevated: false });
+  const prevWatchStress = useRef(watchStress);
 
   const canShowIntervention = useCallback((taskId, type) => {
     return shouldShowIntervention(interventionLevel, taskId, type);
@@ -44,6 +48,52 @@ export const InterventionProvider = ({ children }) => {
       return valid;
     });
   }, [activeInterventions, canShowIntervention]);
+
+  /**
+   * submitWatchStress — called by the WatchContext when a new stress reading arrives.
+   *
+   * Mechanism:
+   *   1. WatchContext polls /api/watch/status every 5s
+   *   2. When a new reading has stress_level = Mild or High, WatchContext calls
+   *      submitWatchStress({ level, score, elevated })
+   *   3. This updates the internal watchStress state
+   *   4. The useEffect below fires addSignal('watch_stress', score, taskId)
+   *      for each active task where personalized interventions are enabled
+   *   5. If enough signals accumulate (≥2 in 5s, which happens naturally at
+   *      30s window intervals during sustained stress), the personalized
+   *      intervention triggers
+   *
+   * This means: a single stress reading alone won't trigger an intervention.
+   * Sustained stress (multiple windows) will accumulate signals and eventually
+   * trigger personalized interventions — matching the study's goal of responding
+   * to genuine physiological stress responses to dark patterns.
+   */
+  const submitWatchStress = useCallback((stressData) => {
+    setWatchStress(stressData);
+  }, []);
+
+  // When watch stress changes and is elevated, inject as a signal
+  useEffect(() => {
+    const prev = prevWatchStress.current;
+    prevWatchStress.current = watchStress;
+
+    // Only fire when stress level changes to Mild or High
+    if (
+      (watchStress.level === 'Mild' || watchStress.level === 'High') &&
+      (prev.level !== watchStress.level || prev.score !== watchStress.score)
+    ) {
+      // Inject stress signal for all active tasks (T1, T2, T3)
+      // The addSignal function will check canShowIntervention internally
+      ['T1', 'T2', 'T3'].forEach(taskId => {
+        addSignal('watch_stress', watchStress.score, taskId);
+      });
+
+      logEvent('WATCH', 'stress_signal', watchStress.level, 'watch-stress-to-intervention', {
+        stress_score: watchStress.score,
+        stress_elevated: watchStress.elevated,
+      });
+    }
+  }, [watchStress, addSignal, logEvent]);
 
   const triggerPersonalizedIntervention = (taskId, triggerSignals) => {
     console.log(`[Intervention] Personalized Triggered for ${taskId}`);
@@ -126,7 +176,9 @@ export const InterventionProvider = ({ children }) => {
     logIntervention,
     interventionLevel,
     canShowIntervention,
-  }), [activeInterventions, addSignal, canShowIntervention, interventionLevel]);
+    submitWatchStress,
+    watchStress,
+  }), [activeInterventions, addSignal, canShowIntervention, interventionLevel, submitWatchStress, watchStress]);
 
   return <InterventionContext.Provider value={value}>{children}</InterventionContext.Provider>;
 };
