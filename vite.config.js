@@ -17,6 +17,12 @@ const WATCH_SCRIPT = path.join(WATCH_DIR, 'watch.py');
 const WATCH_DATA_FILE = path.join(WATCH_DIR, 'watch_data.json');
 const WATCH_BASELINE_FILE = path.join(WATCH_DIR, 'baseline_calibration.json');
 
+// ── Eye tracker integration paths ────────────────────────────────────────────────
+const EYE_DIR = path.resolve(process.cwd(), 'eyetracker');
+const EYE_SCRIPT = path.join(EYE_DIR, 'eyetracker.py');
+const EYE_DATA_FILE = path.join(EYE_DIR, 'eye_data.json');
+const EYE_BASELINE_FILE = path.join(EYE_DIR, 'eye_baseline.json');
+
 const USER_HEADERS = ['Key', 'Password', 'Age', 'Gender', 'Role', 'PPG Base', 'Pupil Baseline', 'isMember'];
 const USER_INPUT_FIELDS = USER_HEADERS.filter((header) => header !== 'Key' && header !== 'isMember');
 const DB_USER_COLUMN_MAP = {
@@ -70,6 +76,13 @@ const STUDY_HEADERS = [
   'Study_Max_Stress_Score',
   'Study_Stress_Windows_Count',
   'Study_Stress_Elevated_Detected',
+  // Eye tracker / Pupilometry columns
+  'Study_Eye_Connected',
+  'Study_Eye_Baseline_Pupil',
+  'Study_Eye_Readings_Count',
+  'Study_Max_Cognitive_Load',
+  'Study_Cognitive_Load_Windows',
+  'Study_Eye_Elevated_Detected',
 ];
 
 const ensureFileWithHeader = async (filePath, headerLine) => {
@@ -149,10 +162,13 @@ const writeCsvRows = async (filePath, headers, rows) => {
 const toBooleanString = (value) => (value ? 'True' : 'False');
 
 const getConditionLabel = (level) => {
-  return String(level ?? 1);
+  return 'C1_Personalized';
 };
 
-const assignInterventionLevel = (key) => (Number(key) % 3) + 1;
+// C1 (personalized interventions): all interventions always enabled.
+// Personalized interventions are triggered dynamically by physiological sensors
+// (eye tracker pupilometry + watch HRV), not by pre-assigned levels.
+const assignInterventionLevel = (_key) => 3;
 
 const ensureDatabaseCsvHasHeader = async () => {
   let databaseCsvContent = '';
@@ -552,6 +568,150 @@ const killWatchProcess = () => {
   return true;
 };
 
+// ── Eye tracker child-process management ────────────────────────────────────
+let eyeProcess = null;
+let eyeUserKey = null;
+let eyeLastStatus = { connected: false, calibrating: false, monitoring: false, baseline_complete: false };
+
+const readEyeDataFile = () => {
+  try {
+    if (!fsSync.existsSync(EYE_DATA_FILE)) return null;
+    return JSON.parse(fsSync.readFileSync(EYE_DATA_FILE, 'utf8'));
+  } catch { return null; }
+};
+
+const readEyeBaselineFile = () => {
+  try {
+    if (!fsSync.existsSync(EYE_BASELINE_FILE)) return null;
+    return JSON.parse(fsSync.readFileSync(EYE_BASELINE_FILE, 'utf8'));
+  } catch { return null; }
+};
+
+const updateEyeDatabaseRow = async (key, eyeData) => {
+  if (key === undefined || key === null) return;
+  try {
+    const entries = eyeData?.entries ?? [];
+    const baseline = entries.find((e) => e.eye_data?.is_baseline);
+    const readings = entries.filter((e) => !e.eye_data?.is_baseline);
+
+    const loadScores = readings.map((e) => e.eye_data?.cognitive_load_score ?? 0);
+    const loadWindows = readings.filter(
+      (e) => e.eye_data?.cognitive_load_level === 'Moderate' || e.eye_data?.cognitive_load_level === 'High'
+    );
+    const elevated = readings.some((e) => e.eye_data?.cognitive_load_elevated === true);
+
+    await updateDatabaseRowByKey(key, {
+      Study_Eye_Connected: 'True',
+      Study_Eye_Baseline_Pupil: String(baseline?.eye_data?.baseline_metrics?.pupil_avg_mm ?? ''),
+      Study_Eye_Readings_Count: String(readings.length),
+      Study_Max_Cognitive_Load: String(loadScores.length > 0 ? Math.max(...loadScores).toFixed(4) : ''),
+      Study_Cognitive_Load_Windows: String(loadWindows.length),
+      Study_Eye_Elevated_Detected: elevated ? 'True' : 'False',
+    });
+  } catch (err) {
+    console.error('[Eye] Error updating database row:', err);
+  }
+};
+
+const spawnEyeProcess = (userKey) => {
+  if (eyeProcess) {
+    console.log('[Eye] Process already running, killing first...');
+    try { eyeProcess.kill(); } catch {}
+    eyeProcess = null;
+  }
+
+  eyeUserKey = userKey;
+  eyeLastStatus = { connected: false, calibrating: false, monitoring: false, baseline_complete: false };
+
+  const args = [
+    EYE_SCRIPT,
+    '--output-dir', EYE_DIR,
+    '--auto-calibrate',
+  ];
+
+  console.log(`[Eye] Spawning: python ${args.join(' ')}`);
+  eyeProcess = spawn('python', args, {
+    cwd: process.cwd(),
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  eyeProcess.stdout.on('data', (data) => {
+    const lines = data.toString().split('\n').filter(Boolean);
+    for (const line of lines) {
+      if (line.startsWith('[STATUS]')) {
+        try {
+          const status = JSON.parse(line.slice(9));
+          console.log('[Eye] Status:', status.type, status.data ?? '');
+
+          if (status.type === 'connected') eyeLastStatus.connected = true;
+          if (status.type === 'calibrating') eyeLastStatus.calibrating = true;
+          if (status.type === 'baseline_complete') {
+            eyeLastStatus.calibrating = false;
+            eyeLastStatus.baseline_complete = true;
+          }
+          if (status.type === 'monitoring_started') eyeLastStatus.monitoring = true;
+          if (status.type === 'stopped') {
+            eyeLastStatus.monitoring = false;
+          }
+          if (status.type === 'window_processed' && eyeUserKey != null) {
+            // Log each window as an event
+            appendEventLog({
+              timestamp: new Date().toISOString(),
+              user_key: eyeUserKey,
+              task_id: 'EYE',
+              event_type: 'eye_window',
+              eye_cognitive_load_level: status.data?.cognitive_load_level,
+              eye_cognitive_load_score: status.data?.cognitive_load_score,
+              eye_cognitive_load_elevated: status.data?.cognitive_load_elevated,
+              eye_pupil_avg: status.data?.pupil_avg_mm,
+              eye_pupil_change: status.data?.pupil_change_pct,
+              eye_aoi_hits: JSON.stringify(status.data?.aoi_hits ?? {}),
+              eye_sequence: status.data?.sequence,
+            }).catch(() => {});
+            // Update aggregated row
+            const ed = readEyeDataFile();
+            if (ed) updateEyeDatabaseRow(eyeUserKey, ed).catch(() => {});
+          }
+        } catch {}
+      } else {
+        console.log('[Eye stdout]', line);
+      }
+    }
+  });
+
+  eyeProcess.stderr.on('data', (data) => {
+    console.error('[Eye stderr]', data.toString().trim());
+  });
+
+  eyeProcess.on('close', (code) => {
+    console.log(`[Eye] Process exited with code ${code}`);
+    eyeLastStatus.monitoring = false;
+    eyeProcess = null;
+  });
+
+  return true;
+};
+
+const killEyeProcess = () => {
+  if (!eyeProcess) return false;
+  try { eyeProcess.kill(); } catch {}
+  eyeProcess = null;
+  eyeLastStatus.monitoring = false;
+  return true;
+};
+
+const sendAoiToEyeProcess = (aoiData) => {
+  if (!eyeProcess || !eyeProcess.stdin) return false;
+  try {
+    const cmd = JSON.stringify({ type: 'update_aoi', aoi: aoiData });
+    eyeProcess.stdin.write(cmd + '\n');
+    return true;
+  } catch (err) {
+    console.error('[Eye] Error sending AOI data:', err);
+    return false;
+  }
+};
+
 const createApiHandler = () => async (req, res, next) => {
   const isPost = req.method === 'POST';
   const supportedRoutes = new Set([
@@ -566,6 +726,11 @@ const createApiHandler = () => async (req, res, next) => {
     '/api/watch/status',
     '/api/watch/stop',
     '/api/watch/reset-baseline',
+    '/api/eye/start',
+    '/api/eye/status',
+    '/api/eye/stop',
+    '/api/eye/reset-baseline',
+    '/api/eye/update-aoi',
   ]);
 
   if (!isPost || !supportedRoutes.has(req.url)) {
@@ -765,6 +930,57 @@ const createApiHandler = () => async (req, res, next) => {
         await fs.unlink(WATCH_BASELINE_FILE);
       } catch {}
       sendJson(res, 200, { success: true, message: 'Baseline reset' });
+      return;
+    }
+
+    // ── Eye tracker API routes ─────────────────────────────────────────────
+    if (req.url === '/api/eye/start') {
+      const { key } = await parseRequestBody(req);
+      spawnEyeProcess(key ?? null);
+      sendJson(res, 200, { success: true, message: 'Eye tracker process started' });
+      return;
+    }
+
+    if (req.url === '/api/eye/status') {
+      const eyeData = readEyeDataFile();
+      const baseline = readEyeBaselineFile();
+      const entries = eyeData?.entries ?? [];
+      const latestEntry = entries.length > 0 ? entries[entries.length - 1] : null;
+
+      sendJson(res, 200, {
+        success: true,
+        running: eyeProcess !== null,
+        ...eyeLastStatus,
+        baseline_metrics: baseline?.baseline_metrics ?? null,
+        latest_entry: latestEntry,
+        readings_count: entries.filter((e) => !e.eye_data?.is_baseline).length,
+      });
+      return;
+    }
+
+    if (req.url === '/api/eye/stop') {
+      // Persist final eye data to database before stopping
+      if (eyeUserKey != null) {
+        const ed = readEyeDataFile();
+        if (ed) await updateEyeDatabaseRow(eyeUserKey, ed);
+      }
+      const killed = killEyeProcess();
+      sendJson(res, 200, { success: true, was_running: killed });
+      return;
+    }
+
+    if (req.url === '/api/eye/reset-baseline') {
+      try {
+        await fs.unlink(EYE_BASELINE_FILE);
+      } catch {}
+      sendJson(res, 200, { success: true, message: 'Eye baseline reset' });
+      return;
+    }
+
+    if (req.url === '/api/eye/update-aoi') {
+      const { aoi } = await parseRequestBody(req);
+      const sent = sendAoiToEyeProcess(aoi ?? {});
+      sendJson(res, 200, { success: true, forwarded: sent });
       return;
     }
 

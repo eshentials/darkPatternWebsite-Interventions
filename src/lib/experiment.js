@@ -36,6 +36,6 @@ export const resetSessionId = () => {
   return nextSessionId;
 };
 
-export const getConditionLabel = (level) => {
-  return String(level ?? 1);
+export const getConditionLabel = (_level) => {
+  return 'C1_Personalized';
 };

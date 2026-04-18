@@ -24,6 +24,10 @@ export const InterventionProvider = ({ children }) => {
   const [watchStress, setWatchStress] = useState({ level: 'Not Stressed', score: 0, elevated: false });
   const prevWatchStress = useRef(watchStress);
 
+  // Eye tracking cognitive load state — updated via submitEyeSignal from EyeTrackingContext
+  const [eyeCognitiveLoad, setEyeCognitiveLoad] = useState({ level: 'Low', score: 0, elevated: false, pupilChange: 0, aoiHits: {} });
+  const prevEyeLoad = useRef(eyeCognitiveLoad);
+
   const canShowIntervention = useCallback((taskId, type) => {
     return shouldShowIntervention(interventionLevel, taskId, type);
   }, [interventionLevel]);
@@ -72,18 +76,27 @@ export const InterventionProvider = ({ children }) => {
     setWatchStress(stressData);
   }, []);
 
+  /**
+   * submitEyeSignal — called by EyeTrackingContext when a new cognitive load reading arrives.
+   *
+   * When cognitive load is Moderate or High, injects 'eye_cognitive_load' signals
+   * for all active tasks. If enough signals accumulate (≥2 in 5s), the personalized
+   * intervention triggers — matching the study's goal of responding to genuine
+   * physiological indicators of manipulation by dark patterns.
+   */
+  const submitEyeSignal = useCallback((eyeData) => {
+    setEyeCognitiveLoad(eyeData);
+  }, []);
+
   // When watch stress changes and is elevated, inject as a signal
   useEffect(() => {
     const prev = prevWatchStress.current;
     prevWatchStress.current = watchStress;
 
-    // Only fire when stress level changes to Mild or High
     if (
       (watchStress.level === 'Mild' || watchStress.level === 'High') &&
       (prev.level !== watchStress.level || prev.score !== watchStress.score)
     ) {
-      // Inject stress signal for all active tasks (T1, T2, T3)
-      // The addSignal function will check canShowIntervention internally
       ['T1', 'T2', 'T3'].forEach(taskId => {
         addSignal('watch_stress', watchStress.score, taskId);
       });
@@ -94,6 +107,28 @@ export const InterventionProvider = ({ children }) => {
       });
     }
   }, [watchStress, addSignal, logEvent]);
+
+  // When eye cognitive load changes, inject as a signal
+  useEffect(() => {
+    const prev = prevEyeLoad.current;
+    prevEyeLoad.current = eyeCognitiveLoad;
+
+    if (
+      (eyeCognitiveLoad.level === 'Moderate' || eyeCognitiveLoad.level === 'High') &&
+      (prev.level !== eyeCognitiveLoad.level || prev.score !== eyeCognitiveLoad.score)
+    ) {
+      ['T1', 'T2', 'T3'].forEach(taskId => {
+        addSignal('eye_cognitive_load', eyeCognitiveLoad.score, taskId);
+      });
+
+      logEvent('EYE', 'cognitive_load_signal', eyeCognitiveLoad.level, 'eye-load-to-intervention', {
+        cognitive_load_score: eyeCognitiveLoad.score,
+        cognitive_load_elevated: eyeCognitiveLoad.elevated,
+        pupil_change: eyeCognitiveLoad.pupilChange,
+        aoi_hits: eyeCognitiveLoad.aoiHits,
+      });
+    }
+  }, [eyeCognitiveLoad, addSignal, logEvent]);
 
   const triggerPersonalizedIntervention = (taskId, triggerSignals) => {
     console.log(`[Intervention] Personalized Triggered for ${taskId}`);
@@ -178,7 +213,9 @@ export const InterventionProvider = ({ children }) => {
     canShowIntervention,
     submitWatchStress,
     watchStress,
-  }), [activeInterventions, addSignal, canShowIntervention, interventionLevel, submitWatchStress, watchStress]);
+    submitEyeSignal,
+    eyeCognitiveLoad,
+  }), [activeInterventions, addSignal, canShowIntervention, interventionLevel, submitWatchStress, watchStress, submitEyeSignal, eyeCognitiveLoad]);
 
   return <InterventionContext.Provider value={value}>{children}</InterventionContext.Provider>;
 };

@@ -1,0 +1,11 @@
+{
+  "timestamp": "2026-04-18T20:28:21.422486",
+  "baseline_metrics": {
+    "pupil_left_mm": 4.673922652173913,
+    "pupil_right_mm": 4.168787161159811,
+    "pupil_avg_mm": 4.421354906666862,
+    "fixation_duration_s": 0.2159475638220277,
+    "blink_rate_per_min": 175.9641985937103
+  },
+  "baseline_duration": 30.0
+}

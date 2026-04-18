@@ -6,3 +6,6 @@ Key,Password,Age,Gender,Role,PPG Base,Pupil Baseline,isMember
 4,123,12,f,st,12,12,True
 5,123,12,1,student,12,2,True
 6,test,25,m,tech,70,3,True
+7,samyaka,20,f,student,75,75,True
+8,samyaka,20,f,student,40,50,True
+9,samyaka,20,f,stydent,70,70,True

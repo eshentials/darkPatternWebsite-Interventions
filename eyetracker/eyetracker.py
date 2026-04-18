@@ -1,0 +1,816 @@
+#!/usr/bin/env python3
+"""
+Eye Tracker Processor — Gazepoint GP3 integration for the Dark-Pattern Interventions study.
+
+Connects to Gazepoint Control via the OpenGaze API (TCP 4242),
+collects gaze + pupilometry data, computes cognitive load scores,
+streams via LSL, detects AOI hits, and saves results to JSON.
+
+Architecture (mirrors watch.py):
+  - Connects to Gazepoint Control (must already be running + calibrated)
+  - Collects baseline pupil diameter (shared calibration window with watch)
+  - Processes 5-second sliding windows of gaze/pupil data
+  - Computes cognitive load score from pupil dilation + fixation patterns
+  - Prints [STATUS] JSON lines to stdout for parent Node.js process
+  - Saves structured data to eye_data.json
+"""
+import argparse
+import json
+import logging
+import os
+import platform
+import signal
+import socket
+import sys
+import threading
+import time
+import re
+from collections import deque
+from datetime import datetime
+
+import numpy as np
+from pylsl import StreamInfo, StreamOutlet
+
+# ——— PARAMETERS ————————————————————————————————————————
+GAZEPOINT_HOST = "127.0.0.1"
+GAZEPOINT_PORT = 4242
+BASELINE_DURATION = 30.0   # seconds — pupil baseline collection
+WINDOW_DURATION = 5.0      # seconds — sliding window for cognitive load
+RECV_BUFFER_SIZE = 4096
+
+# Cognitive load weights
+WEIGHT_PUPIL = 0.60    # pupil dilation change from baseline
+WEIGHT_FIXATION = 0.25 # fixation duration increase
+WEIGHT_BLINK = 0.15    # blink rate changes
+
+
+def emit_status(status_type, data=None):
+    """Print a [STATUS] JSON line to stdout for the parent Node.js process to parse."""
+    payload = {"type": status_type, "timestamp": datetime.now().isoformat()}
+    if data:
+        payload["data"] = data
+    line = f"[STATUS] {json.dumps(payload)}"
+    print(line, flush=True)
+
+
+# ——— GAZEPOINT OPENGAZEAPI CONNECTION —————————————————————
+class GazepointConnection:
+    """
+    Manages the TCP socket connection to Gazepoint Control.
+    Sends XML commands, receives REC data packets.
+    """
+
+    def __init__(self, host=GAZEPOINT_HOST, port=GAZEPOINT_PORT):
+        self.host = host
+        self.port = port
+        self.sock = None
+        self.connected = False
+        self._buffer = ""
+
+    def connect(self):
+        """Establish TCP connection to Gazepoint Control."""
+        try:
+            self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.sock.settimeout(5.0)
+            self.sock.connect((self.host, self.port))
+            self.sock.settimeout(0.1)  # non-blocking reads
+            self.connected = True
+            return True
+        except Exception as e:
+            self.connected = False
+            raise ConnectionError(f"Cannot connect to Gazepoint Control at {self.host}:{self.port}: {e}")
+
+    def send_command(self, cmd):
+        """Send an XML command to Gazepoint Control."""
+        if not self.connected:
+            return
+        try:
+            self.sock.sendall((cmd + "\r\n").encode("utf-8"))
+        except Exception as e:
+            raise ConnectionError(f"Failed to send command: {e}")
+
+    def enable_data_streams(self):
+        """Enable the data streams we need from Gazepoint Control."""
+        commands = [
+            '<SET ID="ENABLE_SEND_POG_FIX" STATE="1" />',     # Fixation point of gaze
+            '<SET ID="ENABLE_SEND_PUPIL_LEFT" STATE="1" />',   # Left pupil data
+            '<SET ID="ENABLE_SEND_PUPIL_RIGHT" STATE="1" />',  # Right pupil data
+            '<SET ID="ENABLE_SEND_PUPILMM" STATE="1" />',      # Pupil diameter in mm
+            '<SET ID="ENABLE_SEND_TIME" STATE="1" />',         # Timestamp
+            '<SET ID="ENABLE_SEND_BLINK" STATE="1" />',        # Blink detection
+            '<SET ID="ENABLE_SEND_DATA" STATE="1" />',         # Start data streaming
+        ]
+        for cmd in commands:
+            self.send_command(cmd)
+            time.sleep(0.05)  # small delay between commands
+
+    def disable_data_streams(self):
+        """Stop data streaming."""
+        try:
+            self.send_command('<SET ID="ENABLE_SEND_DATA" STATE="0" />')
+        except Exception:
+            pass
+
+    def read_data(self):
+        """
+        Read available data from the socket.
+        Returns a list of parsed REC dictionaries.
+        """
+        records = []
+        try:
+            data = self.sock.recv(RECV_BUFFER_SIZE).decode("utf-8", errors="ignore")
+            self._buffer += data
+        except socket.timeout:
+            pass
+        except Exception:
+            return records
+
+        # Split buffer into complete XML-like lines
+        while True:
+            # Find a complete REC tag
+            match = re.search(r'<REC\s+([^/]*?)/>', self._buffer)
+            if not match:
+                break
+
+            rec_str = match.group(1)
+            self._buffer = self._buffer[match.end():]
+
+            # Parse attributes from the REC tag
+            rec = {}
+            for attr_match in re.finditer(r'(\w+)="([^"]*)"', rec_str):
+                key, val = attr_match.group(1), attr_match.group(2)
+                try:
+                    rec[key] = float(val)
+                except ValueError:
+                    rec[key] = val
+            if rec:
+                records.append(rec)
+
+        return records
+
+    def close(self):
+        """Close the connection."""
+        if self.sock:
+            try:
+                self.disable_data_streams()
+                self.sock.close()
+            except Exception:
+                pass
+        self.connected = False
+
+
+# ——— MAIN PROCESSOR CLASS —————————————————————————————————
+class EyeTrackerProcessor:
+    """
+    Connects to Gazepoint GP3 via OpenGaze API, computes baseline + windowed
+    pupillometry metrics, detects cognitive load, streams via LSL, and saves JSON.
+    """
+
+    def __init__(self, output_dir="./eyetracker"):
+        self.output_dir = output_dir
+        self.log_file = os.path.join(output_dir, "eyetracker.log")
+        self.eye_data_file = os.path.join(output_dir, "eye_data.json")
+        self.baseline_file = os.path.join(output_dir, "eye_baseline.json")
+
+        # Create directory
+        os.makedirs(output_dir, exist_ok=True)
+
+        # Configure logging
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+            handlers=[
+                logging.StreamHandler(),
+                logging.FileHandler(self.log_file),
+            ],
+        )
+        self.logger = logging.getLogger("eyetracker")
+
+        # Gazepoint connection
+        self.gp_conn = GazepointConnection()
+
+        # Data buffers (timestamp, value) tuples
+        self.pupil_left_mm = deque(maxlen=5000)
+        self.pupil_right_mm = deque(maxlen=5000)
+        self.fixations = deque(maxlen=5000)       # (timestamp, x, y, duration)
+        self.blinks = deque(maxlen=1000)           # timestamps of blink events
+        self.gaze_points = deque(maxlen=5000)      # (timestamp, x, y)
+
+        # LSL stream: 6 channels
+        self.stream_info = StreamInfo(
+            "EyeTracker_CognitiveLoad", "Gaze", 6, 0, "float32", "eyeuid12345"
+        )
+        self.lsl_outlet = StreamOutlet(self.stream_info)
+
+        # State
+        self.session_start_time = None
+        self.baseline_start_time = None
+        self.current_window_start = None
+        self.baseline_metrics = {}
+        self.baseline_complete = False
+        self._shutdown_requested = False
+
+        # Cognitive load tracking
+        self.cognitive_load_streak = 0.0
+
+        # AOI definitions — updated via API from the frontend
+        # Format: { "element_id": { "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.1 } }
+        # Coordinates are normalized (0-1) relative to screen
+        self.aoi_definitions = {}
+        self.aoi_file = os.path.join(output_dir, "aoi_definitions.json")
+
+        # JSON data tracking
+        self.current_sequence = 0
+        self.reset_json_file()
+
+        # Try to load existing baseline
+        self.load_baseline_from_file()
+
+        # Monitoring control
+        self.monitoring_mode = False
+
+    def reset_json_file(self):
+        """Reset the JSON file with an empty structure for a new session."""
+        data = {"entries": [], "current_sequence": 0}
+        with open(self.eye_data_file, "w") as f:
+            json.dump(data, f, indent=2)
+        self.logger.info(f"Reset eye data file at {self.eye_data_file}")
+
+    def save_to_json(self, data_entry):
+        """Save a new entry to the JSON file."""
+        try:
+            with open(self.eye_data_file, "r") as f:
+                file_data = json.load(f)
+
+            self.current_sequence += 1
+            data_entry["sequence_number"] = self.current_sequence
+
+            file_data["entries"].append(data_entry)
+            file_data["current_sequence"] = self.current_sequence
+
+            with open(self.eye_data_file, "w") as f:
+                json.dump(file_data, f, indent=2)
+
+            self.logger.info(f"Saved entry #{self.current_sequence} to eye data file")
+            return True
+        except Exception as e:
+            self.logger.error(f"Error saving to eye data file: {e}")
+            return False
+
+    def update_aoi_definitions(self, aoi_data):
+        """Update AOI definitions from the frontend."""
+        self.aoi_definitions = aoi_data
+        # Persist to file so it survives reconnects
+        try:
+            with open(self.aoi_file, "w") as f:
+                json.dump(aoi_data, f, indent=2)
+            self.logger.info(f"Updated AOI definitions: {len(aoi_data)} regions")
+        except Exception as e:
+            self.logger.error(f"Error saving AOI definitions: {e}")
+
+    def load_aoi_definitions(self):
+        """Load AOI definitions from file if they exist."""
+        if os.path.exists(self.aoi_file):
+            try:
+                with open(self.aoi_file, "r") as f:
+                    self.aoi_definitions = json.load(f)
+                self.logger.info(f"Loaded {len(self.aoi_definitions)} AOI definitions")
+            except Exception:
+                pass
+
+    def detect_aoi_hits(self, gaze_x, gaze_y):
+        """
+        Check which AOIs are hit by the current gaze point.
+        Returns dict of { aoi_id: hit_count }.
+        """
+        hits = {}
+        for aoi_id, rect in self.aoi_definitions.items():
+            x = rect.get("x", 0)
+            y = rect.get("y", 0)
+            w = rect.get("width", 0)
+            h = rect.get("height", 0)
+            if x <= gaze_x <= x + w and y <= gaze_y <= y + h:
+                hits[aoi_id] = hits.get(aoi_id, 0) + 1
+        return hits
+
+    # ── Connection ────────────────────────────────────────
+
+    def connect(self):
+        """Connect to Gazepoint Control and enable data streams."""
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            try:
+                self.logger.info(f"Connection attempt {attempt}/{max_attempts} to Gazepoint Control...")
+                emit_status("connecting")
+                self.gp_conn.connect()
+                self.logger.info("Connected to Gazepoint Control successfully.")
+                emit_status("connected")
+
+                # Enable the data streams we need
+                self.gp_conn.enable_data_streams()
+                self.logger.info("Data streams enabled (fixation, pupil, blink, time)")
+                return True
+
+            except ConnectionError as e:
+                self.logger.error(f"Connection attempt {attempt} failed: {e}")
+                if attempt < max_attempts:
+                    time.sleep(2)
+                else:
+                    emit_status("connection_failed", {"error": str(e)})
+                    return False
+
+        return False
+
+    # ── Data Processing ───────────────────────────────────
+
+    def process_record(self, rec):
+        """Process a single REC data packet from Gazepoint Control."""
+        # IMPORTANT: Use system time, NOT GP3's TIME field.
+        # GP3 TIME is seconds-since-tracking-started (e.g. 0.016),
+        # but our window/baseline logic uses time.time() (Unix epoch).
+        # Mixing the two causes all timestamp filters to fail.
+        timestamp = time.time()
+
+        if self.session_start_time is None:
+            self.session_start_time = timestamp
+            self.baseline_start_time = timestamp
+            self.current_window_start = timestamp
+            self.logger.info(f"Session started at {datetime.now()}")
+
+        # Diagnostic: log the first few records to see what fields the GP3 sends
+        if not hasattr(self, '_diag_count'):
+            self._diag_count = 0
+        if self._diag_count < 5:
+            self._diag_count += 1
+            self.logger.info(f"[DIAG] REC fields ({self._diag_count}/5): {list(rec.keys())}")
+            pupil_fields = {k: rec[k] for k in rec if any(p in k.upper() for p in ['LP', 'RP', 'PMM'])}
+            self.logger.info(f"[DIAG] Pupil-related fields: {pupil_fields}")
+
+        # ── Pupil data ──────────────────────────────────────
+        # Field priority: LPMM (mm, from ENABLE_SEND_PUPILMM) > LPD (pixels) > LPS (scale)
+        # Validity:       LPMMV for LPMM data, LPV for LPD/LPS data
+        lpmm = rec.get("LPMM", 0)
+        rpmm = rec.get("RPMM", 0)
+        lpmmv = rec.get("LPMMV", 0)
+        rpmmv = rec.get("RPMMV", 0)
+
+        # If mm data not available, fall back to pixel-based diameter
+        if not lpmm:
+            lpmm = rec.get("LPD", 0) or rec.get("LPS", 0)
+            lpmmv = rec.get("LPV", 0)  # use LPV validity for pixel data
+        if not rpmm:
+            rpmm = rec.get("RPD", 0) or rec.get("RPS", 0)
+            rpmmv = rec.get("RPV", 0)
+
+        if lpmmv and lpmm and lpmm > 0:
+            self.pupil_left_mm.append((timestamp, lpmm))
+        if rpmmv and rpmm and rpmm > 0:
+            self.pupil_right_mm.append((timestamp, rpmm))
+
+        # Fixation data
+        fpogx = rec.get("FPOGX", None)
+        fpogy = rec.get("FPOGY", None)
+        fpogd = rec.get("FPOGD", 0)       # fixation duration
+        fpogv = rec.get("FPOGV", 0)        # fixation valid
+
+        if fpogx is not None and fpogy is not None and fpogv:
+            self.fixations.append((timestamp, fpogx, fpogy, fpogd))
+            self.gaze_points.append((timestamp, fpogx, fpogy))
+
+        # Blink data
+        bkid = rec.get("BKID", 0)
+        bkpmin = rec.get("BKPMIN", 0)      # blinks per minute
+        if bkid and bkid > 0:
+            self.blinks.append(timestamp)
+
+    def compute_baseline(self):
+        """Compute baseline pupil metrics from the calibration period."""
+        self.logger.info("Computing pupil baseline metrics...")
+        self.logger.info(
+            f"Pupil buffer sizes: left={len(self.pupil_left_mm)}, right={len(self.pupil_right_mm)}"
+        )
+
+        left_vals = [v for t, v in self.pupil_left_mm if v > 0]
+        right_vals = [v for t, v in self.pupil_right_mm if v > 0]
+
+        if not left_vals and not right_vals:
+            self.logger.warning(
+                "WARNING: No valid pupil data collected during baseline! "
+                "Check that Gazepoint Control is calibrated and the participant's "
+                "eyes are visible to the tracker. Pupil fields (LPMM/LPD/LPS) may "
+                "not be present in the REC data."
+            )
+
+        avg_left = float(np.mean(left_vals)) if left_vals else 0
+        avg_right = float(np.mean(right_vals)) if right_vals else 0
+        avg_pupil = (avg_left + avg_right) / 2 if (avg_left and avg_right) else max(avg_left, avg_right)
+
+        # Baseline fixation duration
+        fix_durations = [d for _, _, _, d in self.fixations if d > 0]
+        avg_fix_dur = float(np.mean(fix_durations)) if fix_durations else 0.25
+
+        # Baseline blink rate (blinks per minute)
+        elapsed = max(1, time.time() - self.session_start_time)
+        blink_rate = len(self.blinks) / (elapsed / 60.0)
+
+        self.baseline_metrics = {
+            "pupil_left_mm": avg_left,
+            "pupil_right_mm": avg_right,
+            "pupil_avg_mm": avg_pupil,
+            "fixation_duration_s": avg_fix_dur,
+            "blink_rate_per_min": blink_rate,
+        }
+
+        b = self.baseline_metrics
+        self.logger.info(
+            f"Baseline: pupil_avg={b['pupil_avg_mm']:.2f}mm, "
+            f"fix_dur={b['fixation_duration_s']:.3f}s, "
+            f"blink_rate={b['blink_rate_per_min']:.1f}/min"
+        )
+
+        # Stream baseline via LSL
+        self.lsl_outlet.push_sample([
+            avg_left, avg_right, avg_pupil,
+            0.0, 0.0,  # no gaze position for baseline
+            0.0  # cognitive load = 0 at baseline
+        ])
+
+        self.save_baseline_to_file()
+
+    def save_baseline_to_file(self):
+        """Persist baseline to disk."""
+        baseline_data = {
+            "timestamp": datetime.now().isoformat(),
+            "baseline_metrics": self.baseline_metrics,
+            "baseline_duration": BASELINE_DURATION,
+        }
+        try:
+            with open(self.baseline_file, "w") as f:
+                json.dump(baseline_data, f, indent=2)
+            self.logger.info(f"Baseline saved to {self.baseline_file}")
+        except Exception as e:
+            self.logger.error(f"Error saving baseline: {e}")
+
+    def load_baseline_from_file(self):
+        """Load baseline from persistent file if it exists."""
+        if os.path.exists(self.baseline_file):
+            try:
+                with open(self.baseline_file, "r") as f:
+                    data = json.load(f)
+                self.baseline_metrics = data.get("baseline_metrics", {})
+                required = ["pupil_avg_mm", "fixation_duration_s", "blink_rate_per_min"]
+                if all(k in self.baseline_metrics for k in required):
+                    self.baseline_complete = True
+                    b = self.baseline_metrics
+                    self.logger.info(
+                        f"Loaded baseline: pupil_avg={b['pupil_avg_mm']:.2f}mm, "
+                        f"fix_dur={b['fixation_duration_s']:.3f}s, "
+                        f"blink_rate={b['blink_rate_per_min']:.1f}/min"
+                    )
+                    return True
+            except Exception as e:
+                self.logger.error(f"Error loading baseline: {e}")
+
+        self.logger.info("No valid baseline found, will calibrate")
+        return False
+
+    def save_baseline_to_json(self):
+        """Save baseline entry to the main data file."""
+        entry = {
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "eye_data": {
+                "is_baseline": True,
+                "baseline_metrics": self.baseline_metrics,
+                "interpretation": "Baseline pupil measurements established for cognitive load detection",
+            },
+        }
+        self.save_to_json(entry)
+
+    def calculate_cognitive_load(self, pupil_change_pct, fix_dur_change_pct, blink_rate_change_pct):
+        """
+        Calculate cognitive load score (0.0–1.0) from multi-metric changes.
+
+        Higher pupil dilation = higher cognitive load
+        Longer fixation durations = higher cognitive load
+        Lower blink rates = higher cognitive load (concentration)
+        """
+        pupil_component = min(1.0, max(0, pupil_change_pct / 30.0))      # 30% dilation = max
+        fix_component = min(1.0, max(0, fix_dur_change_pct / 50.0))      # 50% increase = max
+        blink_component = min(1.0, max(0, -blink_rate_change_pct / 40.0))  # 40% decrease = max
+
+        score = (
+            pupil_component * WEIGHT_PUPIL +
+            fix_component * WEIGHT_FIXATION +
+            blink_component * WEIGHT_BLINK
+        )
+        return round(min(1.0, max(0.0, score)), 4)
+
+    def evaluate_cognitive_load_elevated(self, level):
+        """
+        Detect sustained elevated cognitive load with weighted accumulation.
+        Mirrors watch.py's evaluate_stress_elevated logic.
+        """
+        if level == "High":
+            self.cognitive_load_streak += 1.5
+        elif level == "Moderate":
+            self.cognitive_load_streak += 0.7
+        else:
+            self.cognitive_load_streak = max(0, self.cognitive_load_streak - 0.5)
+
+        return self.cognitive_load_streak >= 4.0
+
+    def process_window(self):
+        """Compute windowed eye metrics, detect cognitive load, stream & save."""
+        now = time.time()
+        window_start = now - WINDOW_DURATION
+
+        # ── Pupil metrics ────────────────────
+        left_vals = [v for t, v in self.pupil_left_mm if t >= window_start and v > 0]
+        right_vals = [v for t, v in self.pupil_right_mm if t >= window_start and v > 0]
+
+        avg_left = float(np.mean(left_vals)) if left_vals else 0
+        avg_right = float(np.mean(right_vals)) if right_vals else 0
+        avg_pupil = (avg_left + avg_right) / 2 if (avg_left and avg_right) else max(avg_left, avg_right)
+
+        baseline_pupil = self.baseline_metrics.get("pupil_avg_mm", 1)
+        pupil_change_pct = 100 * (avg_pupil - baseline_pupil) / baseline_pupil if baseline_pupil else 0
+
+        # ── Fixation metrics ─────────────────
+        window_fixations = [(t, x, y, d) for t, x, y, d in self.fixations if t >= window_start and d > 0]
+        fix_durations = [d for _, _, _, d in window_fixations]
+        avg_fix_dur = float(np.mean(fix_durations)) if fix_durations else 0
+        fix_count = len(window_fixations)
+
+        baseline_fix = self.baseline_metrics.get("fixation_duration_s", 1)
+        fix_dur_change_pct = 100 * (avg_fix_dur - baseline_fix) / baseline_fix if baseline_fix else 0
+
+        # ── Gaze position (average over window) ──
+        window_gaze = [(x, y) for t, x, y in self.gaze_points if t >= window_start]
+        avg_gaze_x = float(np.mean([x for x, y in window_gaze])) if window_gaze else 0.5
+        avg_gaze_y = float(np.mean([y for x, y in window_gaze])) if window_gaze else 0.5
+
+        # ── Blink metrics ────────────────────
+        window_blinks = [t for t in self.blinks if t >= window_start]
+        blink_rate = len(window_blinks) / (WINDOW_DURATION / 60.0)
+        baseline_blink = self.baseline_metrics.get("blink_rate_per_min", 1)
+        blink_change_pct = 100 * (blink_rate - baseline_blink) / baseline_blink if baseline_blink else 0
+
+        # ── Cognitive load ───────────────────
+        cognitive_load = self.calculate_cognitive_load(
+            pupil_change_pct, fix_dur_change_pct, blink_change_pct
+        )
+        level = (
+            "High" if cognitive_load > 0.7
+            else ("Moderate" if cognitive_load > 0.4 else "Low")
+        )
+        elevated = self.evaluate_cognitive_load_elevated(level)
+
+        # ── AOI hits in this window ──────────
+        aoi_hits = {}
+        for t, x, y in self.gaze_points:
+            if t >= window_start:
+                hits = self.detect_aoi_hits(x, y)
+                for aoi_id, count in hits.items():
+                    aoi_hits[aoi_id] = aoi_hits.get(aoi_id, 0) + count
+
+        self.logger.info(
+            f"Window → cognitive_load={level} (score={cognitive_load:.3f}, "
+            f"pupil_change={pupil_change_pct:+.1f}%, streak={self.cognitive_load_streak:.1f})"
+            + (" !!! ELEVATED !!!" if elevated else "")
+        )
+
+        # ── Stream via LSL ───────────────────
+        self.lsl_outlet.push_sample([
+            avg_left, avg_right, avg_pupil,
+            avg_gaze_x, avg_gaze_y,
+            cognitive_load,
+        ])
+
+        # ── Save to JSON ─────────────────────
+        timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        entry = {
+            "timestamp": timestamp_str,
+            "eye_data": {
+                "is_baseline": False,
+                "pupil_left_mm": round(avg_left, 3),
+                "pupil_right_mm": round(avg_right, 3),
+                "pupil_avg_mm": round(avg_pupil, 3),
+                "pupil_change_pct": round(pupil_change_pct, 2),
+                "fixation_count": fix_count,
+                "mean_fixation_duration_ms": round(avg_fix_dur * 1000, 1),
+                "gaze_x": round(avg_gaze_x, 4),
+                "gaze_y": round(avg_gaze_y, 4),
+                "blink_rate_per_min": round(blink_rate, 1),
+                "cognitive_load_score": cognitive_load,
+                "cognitive_load_level": level,
+                "cognitive_load_elevated": elevated,
+                "aoi_hits": aoi_hits,
+                "interpretation": self.get_interpretation(level, cognitive_load, elevated),
+                "feedback": self.get_feedback(level, cognitive_load, elevated),
+            },
+        }
+        self.save_to_json(entry)
+
+        # ── Emit status for Node.js ──────────
+        emit_status("window_processed", {
+            "cognitive_load_level": level,
+            "cognitive_load_score": cognitive_load,
+            "cognitive_load_elevated": elevated,
+            "pupil_avg_mm": round(avg_pupil, 3),
+            "pupil_change_pct": round(pupil_change_pct, 2),
+            "aoi_hits": aoi_hits,
+            "sequence": self.current_sequence,
+        })
+
+    def get_interpretation(self, level, score, elevated):
+        if elevated:
+            return "Sustained high cognitive load detected — user may be struggling with a deceptive UI element."
+        elif level == "High":
+            return "High cognitive load detected — significant pupil dilation above baseline."
+        elif level == "Moderate":
+            return "Moderate cognitive load — some deviation from baseline pupil size."
+        return "Low cognitive load — pupil metrics near baseline."
+
+    def get_feedback(self, level, score, elevated):
+        if elevated:
+            return "Sustained elevated cognitive load detected. Intervention recommended."
+        elif level == "High":
+            return "High cognitive load detected. User may need assistance."
+        elif level == "Moderate":
+            return "Moderate cognitive load. Monitoring continues."
+        return "Cognitive load within normal range."
+
+    # ── Monitoring ────────────────────────────────────────
+
+    def start_monitoring(self):
+        """Start the monitoring phase."""
+        if not self.baseline_complete:
+            self.logger.warning("Cannot start monitoring without baseline")
+            return False
+
+        self.monitoring_mode = True
+        self.current_window_start = time.time()
+        self.logger.info("Started monitoring phase — collecting gaze + pupil data continuously")
+        emit_status("monitoring_started")
+        return True
+
+    def run_data_collection(self):
+        """
+        Main data collection loop.
+        Reads from Gazepoint Control socket, processes records,
+        handles baseline and window processing.
+        Automatically starts monitoring after baseline completes.
+        """
+        self.logger.info("Starting data collection loop...")
+
+        while not self._shutdown_requested:
+            try:
+                records = self.gp_conn.read_data()
+                for rec in records:
+                    self.process_record(rec)
+
+                now = time.time()
+
+                # Baseline collection
+                if (
+                    not self.baseline_complete
+                    and self.session_start_time
+                    and now - self.session_start_time >= BASELINE_DURATION
+                ):
+                    self.compute_baseline()
+                    self.baseline_complete = True
+                    self.current_window_start = now
+                    emit_status("baseline_complete", self.baseline_metrics)
+                    self.save_baseline_to_json()
+                    self.logger.info("Baseline calibration complete.")
+                    # Auto-start monitoring after baseline
+                    self.start_monitoring()
+
+                # Window processing during monitoring
+                elif (
+                    self.baseline_complete
+                    and self.monitoring_mode
+                    and self.current_window_start
+                    and now - self.current_window_start >= WINDOW_DURATION
+                ):
+                    self.process_window()
+                    self.current_window_start = now
+
+                # Small sleep to avoid busy-waiting
+                time.sleep(0.01)
+
+            except socket.timeout:
+                continue
+            except Exception as e:
+                self.logger.error(f"Error in data collection: {e}")
+                time.sleep(0.1)
+
+    def stop(self):
+        """Stop the processor."""
+        self.logger.info("Stopping eye tracker processor...")
+        self._shutdown_requested = True
+        self.monitoring_mode = False
+        self.gp_conn.close()
+        emit_status("stopped")
+
+
+# ——— STDIN LISTENER (for AOI updates from Node.js) ——————————————
+def stdin_listener(processor):
+    """
+    Listen on stdin for JSON commands from the Node.js parent process.
+    Commands:
+      {"type": "update_aoi", "aoi": {...}}
+      {"type": "stop"}
+    """
+    try:
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                cmd = json.loads(line)
+                if cmd.get("type") == "update_aoi":
+                    processor.update_aoi_definitions(cmd.get("aoi", {}))
+                    emit_status("aoi_updated", {"count": len(cmd.get("aoi", {}))})
+                elif cmd.get("type") == "stop":
+                    processor._shutdown_requested = True
+                    break
+            except json.JSONDecodeError:
+                pass
+    except EOFError:
+        processor._shutdown_requested = True
+
+
+# ——— ENTRY POINT ——————————————————————————————————————————
+def main():
+    parser = argparse.ArgumentParser(description="Eye Tracker Processor for Dark Pattern Study")
+    parser.add_argument(
+        "--output-dir",
+        default="./eyetracker",
+        help="Directory to store eye tracking data files (default: ./eyetracker)",
+    )
+    parser.add_argument(
+        "--auto-calibrate",
+        action="store_true",
+        help="Start calibration automatically without prompting",
+    )
+    args = parser.parse_args()
+
+    proc = EyeTrackerProcessor(output_dir=args.output_dir)
+
+    # Handle SIGTERM for clean shutdown
+    def handle_sigterm(*_):
+        proc._shutdown_requested = True
+        proc.monitoring_mode = False
+
+    signal.signal(signal.SIGTERM, handle_sigterm)
+    if platform.system() != "Windows":
+        signal.signal(signal.SIGINT, handle_sigterm)
+
+    # Load existing AOI definitions
+    proc.load_aoi_definitions()
+
+    # Connect to Gazepoint Control
+    if not proc.connect():
+        emit_status("start_failed")
+        print("Failed to connect to Gazepoint Control. Make sure it is running and the GP3 is calibrated.")
+        sys.exit(1)
+
+    emit_status("device_ready", {"baseline_complete": proc.baseline_complete})
+
+    # Start stdin listener thread (for AOI updates from Node.js)
+    stdin_thread = threading.Thread(target=stdin_listener, args=(proc,), daemon=True)
+    stdin_thread.start()
+
+    # Handle existing baseline or start fresh calibration
+    if proc.baseline_complete:
+        print("\nExisting pupil baseline found!")
+        b = proc.baseline_metrics
+        print(f"Baseline: pupil_avg={b['pupil_avg_mm']:.2f}mm")
+        proc.save_baseline_to_json()
+        proc.start_monitoring()
+    else:
+        print("\nPupil Baseline Calibration:")
+        print(f"Please look naturally at the screen for {int(BASELINE_DURATION)} seconds.")
+
+        if args.auto_calibrate:
+            print("Auto-calibrate mode: starting immediately...")
+        else:
+            print("Press Enter to start calibration: ", end="", flush=True)
+            input()
+
+        emit_status("calibrating")
+        proc.logger.info("Starting pupil baseline calibration...")
+
+    # Single continuous data collection loop (handles both calibration + monitoring)
+    print("\nCollecting eye tracking data...")
+    proc.run_data_collection()
+
+    print("\nEye tracking session complete.")
+    emit_status("session_complete")
+    proc.stop()
+
+
+if __name__ == "__main__":
+    main()
+
