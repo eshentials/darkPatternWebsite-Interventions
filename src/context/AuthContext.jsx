@@ -1,18 +1,29 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { getOrCreateParticipantId } from '../lib/experiment';
+import { getOrCreateParticipantId, getOrCreateSessionId } from '../lib/experiment';
 
 const AuthContext = createContext();
 const DEFAULT_MEMBERSHIP_STATUS = 'active';
+const VALID_MEMBERSHIP_STATUSES = new Set(['active', 'paused', 'cancelled']);
 
 const normalizeMembershipUser = (userData = {}) => {
-  const membershipStatus = userData.membershipStatus ?? (
-    userData.isMember === false ? 'cancelled' : DEFAULT_MEMBERSHIP_STATUS
-  );
+  const requestedStatus = userData.membershipStatus;
+  const membershipStatus =
+    requestedStatus && VALID_MEMBERSHIP_STATUSES.has(requestedStatus)
+      ? requestedStatus
+      : (userData.isMember === false ? 'cancelled' : DEFAULT_MEMBERSHIP_STATUS);
 
   return {
     ...userData,
     membershipStatus,
     isMember: membershipStatus !== 'cancelled',
+  };
+};
+
+const attachSessionToUser = (userData = {}) => {
+  const normalizedUser = normalizeMembershipUser(userData);
+  return {
+    ...normalizedUser,
+    sessionId: normalizedUser.sessionId ?? getOrCreateSessionId(normalizedUser),
   };
 };
 
@@ -31,9 +42,11 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const storedUser = localStorage.getItem('user');
     if (storedUser) {
-      setUser(normalizeMembershipUser(JSON.parse(storedUser)));
+      const nextUser = attachSessionToUser(JSON.parse(storedUser));
+      setUser(nextUser);
+      localStorage.setItem('user', JSON.stringify(nextUser));
     } else {
-      const guestUser = normalizeMembershipUser({
+      const guestUser = attachSessionToUser({
         id: 'guest',
         email: 'guest@techbuy.test',
         name: 'Guest',
@@ -62,7 +75,7 @@ export const AuthProvider = ({ children }) => {
         const data = await response.json();
         if (!data?.success) return;
 
-        const nextUser = normalizeMembershipUser({
+        const nextUser = attachSessionToUser({
           ...user,
           interventionLevel: data.interventionLevel ?? user.interventionLevel ?? 1,
           participantId: data.participantId ?? user.participantId ?? getOrCreateParticipantId(),
@@ -78,7 +91,7 @@ export const AuthProvider = ({ children }) => {
   }, [user]);
 
   const login = (email, password) => {
-    const userData = normalizeMembershipUser({
+    const userData = attachSessionToUser({
       id: Math.random().toString(36).substr(2, 9),
       email,
       name: email.split('@')[0],
@@ -91,7 +104,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const register = (email, password, name) => {
-    const userData = normalizeMembershipUser({
+    const userData = attachSessionToUser({
       id: Math.random().toString(36).substr(2, 9),
       email,
       name: name || email.split('@')[0],
@@ -112,7 +125,7 @@ export const AuthProvider = ({ children }) => {
 
   const setUserSession = (userData) => {
     // New users always start as members
-    const enriched = normalizeMembershipUser({
+    const enriched = attachSessionToUser({
       ...userData,
       isMember: userData.isMember ?? true,
       membershipStatus: userData.membershipStatus ?? DEFAULT_MEMBERSHIP_STATUS,
@@ -127,7 +140,7 @@ export const AuthProvider = ({ children }) => {
     if (!user) return null;
     if (user.membershipStatus === nextStatus) return user;
 
-    const updated = normalizeMembershipUser({
+    const updated = attachSessionToUser({
       ...user,
       membershipStatus: nextStatus,
     });
@@ -135,8 +148,6 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('user', JSON.stringify(updated));
     return updated;
   };
-
-  const markMembershipPending = () => updateMembershipStatusLocally('pending');
 
   const pauseMembership = () => updateMembershipStatusLocally('paused');
 
@@ -176,7 +187,6 @@ export const AuthProvider = ({ children }) => {
     register,
     logout,
     setUserSession,
-    markMembershipPending,
     pauseMembership,
     cancelMembership,
     membershipStatus,

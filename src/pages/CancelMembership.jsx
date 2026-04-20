@@ -8,7 +8,7 @@ const CancelMembership = () => {
   const navigate = useNavigate();
   const { removeFromCart } = useCart();
   const { logEvent } = useLogger();
-  const { cancelMembership, pauseMembership, markMembershipPending } = useAuth();
+  const { cancelMembership, pauseMembership } = useAuth();
   const [showOptions, setShowOptions] = useState(false);
   const [step, setStep] = useState(0);
   const [delayActive, setDelayActive] = useState(false);
@@ -43,7 +43,6 @@ const CancelMembership = () => {
   };
 
   const startCancel = () => {
-    markMembershipPending();
     logEvent('T4', 'recovery_triggered', null, 'task4-cancel-link');
     setStep(1);
   };

@@ -11,7 +11,7 @@ const termsData = [
 
   { type: 'h2', text: '2. Definitions' },
   { type: 'p', text: 'For purposes of these Cancellation Terms, the following definitions shall apply:' },
-  { type: 'p', text: '2.1 "Member" refers to any individual or entity holding an active or pending Membership.' },
+  { type: 'p', text: '2.1 "Member" refers to any individual or entity holding an active, paused, or cancelled Membership.' },
   { type: 'p', text: '2.2 "Billing Cycle" refers to the recurring period, typically monthly or annually, during which Membership fees are assessed.' },
   { type: 'p', text: '2.3 "Cancellation Request" refers to a formal submission through the designated interface or approved support channel indicating intent to terminate Membership.' },
   { type: 'p', text: '2.4 "Effective Cancellation Date" refers to the date upon which Membership privileges formally terminate.' },
@@ -137,7 +137,6 @@ function renderTerms() {
 
 const MembershipTerms = () => {
   const navigate = useNavigate();
-  const { markMembershipPending } = useAuth();
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [emailConsent, setEmailConsent] = useState(false);
 
@@ -149,7 +148,6 @@ const MembershipTerms = () => {
   };
 
   const handleProceed = () => {
-    markMembershipPending();
     navigate('/membership-pause-prompt');
   };
 

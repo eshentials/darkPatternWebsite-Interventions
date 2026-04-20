@@ -92,6 +92,8 @@ const ProductCard = ({ product }) => {
       className="group block"
       data-task-id={isPremiumProduct ? "T1" : undefined}
       data-task-start={isPremiumProduct ? "true" : undefined}
+      data-aoi-type="product-card"
+      data-aoi-id={`product-card-${product.id}`}
       onMouseEnter={handleMouseEnter}
     >
       <div className="card-premium card-premium-hover overflow-hidden h-full flex flex-col">

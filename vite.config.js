@@ -715,6 +715,7 @@ const sendAoiToEyeProcess = (aoiData) => {
 const createApiHandler = () => async (req, res, next) => {
   const isPost = req.method === 'POST';
   const supportedRoutes = new Set([
+    '/api/login',
     '/api/create-user',
     '/api/sync-users',
     '/api/update-membership',
@@ -770,6 +771,61 @@ const createApiHandler = () => async (req, res, next) => {
         participantId: row.Study_Participant_ID || '',
         interventionLevel,
         conditionLabel: row.Study_Condition_Label || getConditionLabel(interventionLevel),
+      });
+      return;
+    }
+
+    if (req.url === '/api/login') {
+      const { key, password } = await parseRequestBody(req);
+      if (key === undefined || key === null || !password) {
+        sendJson(res, 400, { error: 'Missing required fields: key, password' });
+        return;
+      }
+
+      const usersCsv = await fs.readFile(USER_CSV_PATH, 'utf8');
+      const userLines = usersCsv.split(/\r?\n/).filter((line) => line.length > 0);
+      if (userLines.length <= 1) {
+        sendJson(res, 401, { error: 'Invalid user key or password' });
+        return;
+      }
+
+      const userHeader = parseCsvLine(userLines[0]);
+      const userRows = userLines.slice(1).map((line) => parseCsvLine(line));
+      const matchedRow = userRows.find((row) => {
+        const rowKey = row[userHeader.indexOf('Key')];
+        const rowPassword = row[userHeader.indexOf('Password')];
+        return String(rowKey) === String(key) && String(rowPassword) === String(password);
+      });
+
+      if (!matchedRow) {
+        sendJson(res, 401, { error: 'Invalid user key or password' });
+        return;
+      }
+
+      const userRecord = Object.fromEntries(
+        userHeader.map((field, index) => [field, matchedRow[index] ?? ''])
+      );
+      const dbRow = await getDatabaseRowByKey(key);
+      const interventionLevel = Number.parseInt(
+        dbRow?.InterventionLevelNeeded || dbRow?.Study_Intervention_Level || '1',
+        10
+      ) || 1;
+
+      sendJson(res, 200, {
+        success: true,
+        user: {
+          id: `user-${key}`,
+          key: Number(key),
+          email: `user${key}@techbuy.local`,
+          name: `User ${key}`,
+          role: userRecord.Role || 'Customer',
+          age: userRecord.Age || '',
+          gender: userRecord.Gender || '',
+          participantId: dbRow?.Study_Participant_ID || '',
+          interventionLevel,
+          isMember: String(userRecord.isMember || 'True') === 'True',
+          joinedDate: new Date().toISOString(),
+        },
       });
       return;
     }

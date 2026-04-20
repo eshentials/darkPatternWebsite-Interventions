@@ -19,8 +19,11 @@ export const useLogger = () => {
 export const LoggingProvider = ({ children }) => {
   const { user } = useAuth();
   const [participantId] = useState(() => getOrCreateParticipantId());
-  const [sessionId] = useState(() => getOrCreateSessionId());
   const [logs, setLogs] = useState([]);
+  const sessionId = useMemo(
+    () => user?.sessionId ?? getOrCreateSessionId(user ?? { participantId }),
+    [participantId, user]
+  );
 
   // Tracks which product descriptions have been opened this session (productId → true)
   const [descriptionReadMap, setDescriptionReadMap] = useState({});

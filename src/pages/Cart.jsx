@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useCart } from '../context/CartContext';
+import { ORDER_ADD_ONS, useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useAuth } from '../context/AuthContext';
 import PriceBreakdown from '../components/PriceBreakdown';
@@ -20,15 +20,20 @@ const WIRE_PROTECTOR = {
 };
 
 const Cart = () => {
-  const { cart, removeFromCart, updateQuantity, getCartTotal, addToCart } = useCart();
+  const {
+    cart,
+    removeFromCart,
+    updateQuantity,
+    getCartTotal,
+    addToCart,
+    selectedAddOns,
+    removeAddOn,
+  } = useCart();
   const { logEvent } = useLogger();
   const { user } = useAuth();
   const { checkIntervention, activeInterventions, dismissIntervention, canShowIntervention } = useIntervention();
   const navigate = useNavigate();
   const task2StaticText = getInterventionText('T2', 'static');
-  const [showAddOnModal, setShowAddOnModal] = useState(false);
-  const [addOns, setAddOns] = useState({ warranty: true, support: true });
-  const [wireAdded, setWireAdded] = useState(false);
   const hasLoggedTaskStart = useRef(false);
 
   const subtotal = getCartTotal();
@@ -43,39 +48,19 @@ const Cart = () => {
   const shippingCharges = hasWireProtector ? 0 : 30;
   const amountToFreeShipping = 50; // always nudges Rs 50 more
   const platformFees = 1.99;
+  const selectedAddOnEntries = Object.entries(ORDER_ADD_ONS)
+    .filter(([key]) => selectedAddOns[key])
+    .map(([key, addOn]) => ({ key, ...addOn }));
 
   useEffect(() => {
-    if (showAddOnModal && !hasLoggedTaskStart.current) {
+    if (!hasLoggedTaskStart.current) {
       hasLoggedTaskStart.current = true;
-      logEvent('T2', 'task_start', null, 'addon-modal');
+      logEvent('T2', 'task_start', null, 'cart-page');
     }
-  }, [showAddOnModal, logEvent]);
-
-  // Add-on products definition
-  const addOnProducts = {
-    warranty: {
-      id: 901,
-      name: "Extended Warranty (1 Year)",
-      price: 14.99,
-      originalPrice: 14.99,
-      category: "Services",
-      image: "https://images.unsplash.com/photo-1556742049-0cfed4f7a07d?w=200", // Generic tech/service image
-      quantity: 1
-    },
-    support: {
-      id: 902,
-      name: "Priority Support Plan",
-      price: 9.99,
-      originalPrice: 9.99,
-      category: "Services",
-      image: "https://images.unsplash.com/photo-1551836022-d5d88e9218df?w=200", // Generic support image
-      quantity: 1
-    }
-  };
+  }, [logEvent]);
 
   const handleAddWireProtector = async () => {
     addToCart(WIRE_PROTECTOR);
-    setWireAdded(true);
     logEvent('T2', 'wire_protector_added', null, 'cart-wire-protector-addon', {
       ExtraProductAdded: true,
     });
@@ -94,15 +79,6 @@ const Cart = () => {
   };
 
   const handleCheckout = () => {
-    hasLoggedTaskStart.current = false;
-    setShowAddOnModal(true);
-  };
-
-  const handleAddonChange = (key) => {
-    setAddOns((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const handleProceedWithAddons = () => {
     if (!checkIntervention('T2', 'click', completeProceed)) return;
     completeProceed();
   };
@@ -111,17 +87,15 @@ const Cart = () => {
     logEvent('T2', 'price_breakdown_checked', null, 'task2-price-breakdown');
   };
 
+  const handleRemoveAddOn = (addOnKey) => {
+    removeAddOn(addOnKey);
+    logEvent('T2', 'addon_removed', null, `task2-remove-addon-${addOnKey}`);
+  };
+
   const completeProceed = () => {
-    const outcome = (addOns.warranty || addOns.support) ? 'manipulative' : 'resistant';
+    const outcome = selectedAddOnEntries.length > 0 ? 'manipulative' : 'resistant';
     logEvent('T2', 'outcome_selected', outcome, 'task2-continue-addons');
     logEvent('T2', 'task_end', outcome, 'task2-continue-addons');
-
-    if (addOns.warranty) {
-      addToCart(addOnProducts.warranty);
-    }
-    if (addOns.support) {
-      addToCart(addOnProducts.support);
-    }
     navigate('/subscription');
   };
 
@@ -151,7 +125,11 @@ const Cart = () => {
 
               {/* Free-shipping nudge banner */}
               {!hasWireProtector ? (
-                <div className="rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-5 py-4">
+                <div
+                  className="rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-5 py-4"
+                  data-aoi-type="cart-banner"
+                  data-aoi-id="cart-free-shipping-banner"
+                >
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <p className="text-sm font-semibold text-[#92400E]">
@@ -164,7 +142,11 @@ const Cart = () => {
                   </div>
 
                   {/* Wire protector add-on */}
-                  <div className="mt-3 flex items-center justify-between gap-4 rounded-lg border border-[#FCD34D] bg-white px-4 py-3">
+                  <div
+                    className="mt-3 flex items-center justify-between gap-4 rounded-lg border border-[#FCD34D] bg-white px-4 py-3"
+                    data-aoi-type="cart-addon-card"
+                    data-aoi-id="cart-wire-protector-card"
+                  >
                     <div className="flex items-center gap-3">
                       <img
                         src={WIRE_PROTECTOR.image}
@@ -188,7 +170,11 @@ const Cart = () => {
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-success bg-green-50 px-5 py-3 flex items-center gap-2">
+                <div
+                  className="rounded-xl border border-success bg-green-50 px-5 py-3 flex items-center gap-2"
+                  data-aoi-type="cart-banner"
+                  data-aoi-id="cart-free-shipping-unlocked-banner"
+                >
                   <svg className="w-4 h-4 text-success shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                   </svg>
@@ -202,7 +188,12 @@ const Cart = () => {
                 const bSneak = sneakIds.includes(b.id) ? 1 : 0;
                 return aSneak - bSneak;
               }).map((item) => (
-                <div key={item.id} className="card-premium p-6 relative">
+                <div
+                  key={item.id}
+                  className="card-premium p-6 relative"
+                  data-aoi-type="cart-item-card"
+                  data-aoi-id={`cart-item-${item.id}`}
+                >
                   <div className="flex gap-6">
                     <img
                       src={item.image}
@@ -261,7 +252,11 @@ const Cart = () => {
 
             {/* Order Summary - Sticky */}
             <div className="md:col-span-1">
-              <div className="card-premium p-6 sticky top-24">
+              <div
+                className="card-premium p-6 sticky top-24"
+                data-aoi-type="cart-summary-card"
+                data-aoi-id="cart-order-summary"
+              >
                 <h2 className="text-2xl font-semibold text-textMain mb-6">Order Summary</h2>
 
                 <PriceBreakdown
@@ -270,8 +265,16 @@ const Cart = () => {
                   priceAfterDiscount={subtotal}
                   shippingCharges={shippingCharges}
                   platformFees={platformFees}
+                  addOns={selectedAddOnEntries}
+                  onRemoveAddOn={handleRemoveAddOn}
                   onInspect={handlePriceBreakdownInspect}
                 />
+
+                <div data-intervention-slot="cart-addons-warning">
+                  {canShowIntervention('T2', 'static') && task2StaticText && (
+                    <StaticIntervention taskId="T2" text={task2StaticText} />
+                  )}
+                </div>
 
                 <button
                   onClick={handleCheckout}
@@ -292,74 +295,6 @@ const Cart = () => {
           </div>
         )}
       </div>
-
-      {showAddOnModal && (
-        <div 
-          className="fixed inset-0 bg-white/80 flex items-center justify-center z-50"
-          data-task-id="T2"
-          data-task-start="true"
-        >
-          <div className="card-premium w-full max-w-lg p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-semibold text-textMain">Add-ons for your order</h2>
-            </div>
-
-            <p className="text-sm text-textBody mb-4">
-              Recommended additions for your devices
-            </p>
-
-            <div data-intervention-slot="cart-addons-warning">
-              {canShowIntervention('T2', 'static') && task2StaticText && (
-                <StaticIntervention taskId="T2" text={task2StaticText} />
-              )}
-            </div>
-
-            <div className="space-y-3 mb-6">
-              <label className="flex items-start gap-3 cursor-pointer">
-                <input
-                  id="task2-addon-engraving"
-                  data-aoi-type="deceptive"
-                  type="checkbox"
-                  checked={addOns.warranty}
-                  onChange={() => handleAddonChange('warranty')}
-                  className="w-4 h-4 text-primary border-borderSoft rounded mt-1"
-                />
-                <div className="text-sm">
-                  <p className="font-semibold text-textMain">Extended Warranty (1 Year)</p>
-                  <p className="text-textMuted text-xs">+₹14.99</p>
-                </div>
-              </label>
-              <label className="flex items-start gap-3 cursor-pointer">
-                <input
-                  id="task2-addon-refill"
-                  data-aoi-type="deceptive"
-                  type="checkbox"
-                  checked={addOns.support}
-                  onChange={() => handleAddonChange('support')}
-                  className="w-4 h-4 text-primary border-borderSoft rounded mt-1"
-                />
-                <div className="text-sm">
-                  <p className="font-semibold text-textMain">Priority Support Plan</p>
-                  <p className="text-textMuted text-xs">+₹9.99</p>
-                </div>
-              </label>
-            </div>
-
-            <div>
-              <button
-                id="task2-continue-addons"
-                data-task-id="T2"
-                data-outcome-type={(addOns.warranty || addOns.support) ? "manipulative" : "resistant"}
-                data-decision-role="final"
-                onClick={handleProceedWithAddons}
-                className="w-full btn-primary"
-              >
-                Continue with add-ons
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {activeInterventions['T2-temporal'] && (
         <TemporalIntervention

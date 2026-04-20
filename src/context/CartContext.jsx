@@ -3,6 +3,29 @@ import { products } from '../data/products';
 
 const CartContext = createContext();
 const SNEAKED_ITEM_ID = 13;
+const CART_ADD_ONS_KEY = 'cart_add_ons';
+
+export const ORDER_ADD_ONS = {
+  warranty: {
+    id: 901,
+    name: 'Extended Warranty (1 Year)',
+    price: 1499,
+    originalPrice: 1499,
+    category: 'Services',
+  },
+  support: {
+    id: 902,
+    name: 'Priority Support Plan',
+    price: 999,
+    originalPrice: 999,
+    category: 'Services',
+  },
+};
+
+const DEFAULT_SELECTED_ADD_ONS = {
+  warranty: true,
+  support: true,
+};
 
 export const useCart = () => {
   const context = useContext(CartContext);
@@ -15,6 +38,7 @@ export const useCart = () => {
 export const CartProvider = ({ children }) => {
   const [cart, setCart] = useState([]);
   const [cartLoaded, setCartLoaded] = useState(false);
+  const [selectedAddOns, setSelectedAddOns] = useState(DEFAULT_SELECTED_ADD_ONS);
   const catalogById = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
     []
@@ -44,6 +68,19 @@ export const CartProvider = ({ children }) => {
       });
       setCart(hydratedCart);
     }
+
+    const storedAddOns = localStorage.getItem(CART_ADD_ONS_KEY);
+    if (storedAddOns) {
+      try {
+        setSelectedAddOns({
+          ...DEFAULT_SELECTED_ADD_ONS,
+          ...JSON.parse(storedAddOns),
+        });
+      } catch {
+        setSelectedAddOns(DEFAULT_SELECTED_ADD_ONS);
+      }
+    }
+
     setCartLoaded(true);
   }, [catalogById]);
 
@@ -51,6 +88,10 @@ export const CartProvider = ({ children }) => {
     // Save cart to localStorage
     localStorage.setItem('cart', JSON.stringify(cart));
   }, [cart]);
+
+  useEffect(() => {
+    localStorage.setItem(CART_ADD_ONS_KEY, JSON.stringify(selectedAddOns));
+  }, [selectedAddOns]);
 
   const addToCart = (product, quantity = 1) => {
     setCart(prevCart => {
@@ -99,6 +140,21 @@ export const CartProvider = ({ children }) => {
 
   const clearCart = () => {
     setCart([]);
+    setSelectedAddOns(DEFAULT_SELECTED_ADD_ONS);
+  };
+
+  const toggleAddOn = (addOnKey) => {
+    setSelectedAddOns((prev) => ({
+      ...prev,
+      [addOnKey]: !prev[addOnKey],
+    }));
+  };
+
+  const removeAddOn = (addOnKey) => {
+    setSelectedAddOns((prev) => ({
+      ...prev,
+      [addOnKey]: false,
+    }));
   };
 
   const getCartTotal = () => {
@@ -112,10 +168,13 @@ export const CartProvider = ({ children }) => {
   const value = {
     cart,
     cartLoaded,
+    selectedAddOns,
     addToCart,
     removeFromCart,
     updateQuantity,
     clearCart,
+    toggleAddOn,
+    removeAddOn,
     getCartTotal,
     getCartItemsCount
   };

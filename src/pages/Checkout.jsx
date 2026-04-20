@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useCart } from '../context/CartContext';
+import { ORDER_ADD_ONS, useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import PriceBreakdown from '../components/PriceBreakdown';
 
 /* ── Detect card network from number ── */
 function detectNetwork(number) {
@@ -32,7 +33,7 @@ const INDIAN_STATES = [
 ];
 
 const Checkout = () => {
-  const { cart, cartLoaded, getCartTotal } = useCart();
+  const { cart, cartLoaded, getCartTotal, selectedAddOns, removeAddOn } = useCart();
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -63,6 +64,9 @@ const Checkout = () => {
   const [savedCard,    setSavedCard]    = useState(null);
 
   const subtotal = getCartTotal();
+  const selectedAddOnEntries = Object.entries(ORDER_ADD_ONS)
+    .filter(([key]) => selectedAddOns[key])
+    .map(([key, addOn]) => ({ key, ...addOn }));
 
   /* ── Redirect if cart empty after localStorage loads ── */
   useEffect(() => {
@@ -97,6 +101,10 @@ const Checkout = () => {
     navigate('/final-confirmation');
   };
 
+  const handleRemoveAddOn = (addOnKey) => {
+    removeAddOn(addOnKey);
+  };
+
   const sortedCart = [...cart].sort((a, b) => (a.id === 13 ? 1 : b.id === 13 ? -1 : 0));
 
   return (
@@ -110,7 +118,11 @@ const Checkout = () => {
 
               {/* ── Shipping Address ── */}
               {savedAddress ? (
-                <div className="rounded-lg border border-gray-200 bg-white overflow-hidden shadow-sm">
+                <div
+                  className="rounded-lg border border-gray-200 bg-white overflow-hidden shadow-sm"
+                  data-aoi-type="checkout-address-card"
+                  data-aoi-id="checkout-saved-address"
+                >
                   <div className="px-6 py-4 border-b border-gray-200 bg-gray-50">
                     <span className="text-sm font-bold text-gray-800">Delivering to</span>
                   </div>
@@ -136,7 +148,11 @@ const Checkout = () => {
                   </div>
                 </div>
               ) : (
-                <div className="rounded-lg border border-gray-200 bg-white overflow-hidden shadow-sm">
+                <div
+                  className="rounded-lg border border-gray-200 bg-white overflow-hidden shadow-sm"
+                  data-aoi-type="checkout-address-card"
+                  data-aoi-id="checkout-address-form"
+                >
                   <div className="flex items-center justify-between px-6 py-3 border-b border-gray-200 bg-gray-50">
                     <span className="text-sm font-semibold text-gray-800">Add an address</span>
                     <button type="button" onClick={() => navigate('/cart')}
@@ -220,7 +236,11 @@ const Checkout = () => {
               {/* ── Payment ── */}
               {savedCard ? (
                 /* Saved card summary row */
-                <div className="rounded-lg border border-gray-200 bg-white overflow-hidden shadow-sm">
+                <div
+                  className="rounded-lg border border-gray-200 bg-white overflow-hidden shadow-sm"
+                  data-aoi-type="checkout-payment-card"
+                  data-aoi-id="checkout-saved-card"
+                >
                   <div className="px-6 py-4 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
                     <span className="text-sm font-bold text-gray-800">Payment method</span>
                   </div>
@@ -257,7 +277,11 @@ const Checkout = () => {
                 </div>
               ) : (
                 /* Card entry form */
-                <div className="rounded-lg border border-gray-200 bg-white overflow-hidden shadow-sm">
+                <div
+                  className="rounded-lg border border-gray-200 bg-white overflow-hidden shadow-sm"
+                  data-aoi-type="checkout-payment-card"
+                  data-aoi-id="checkout-payment-form"
+                >
                   <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gray-50">
                     <h2 className="text-lg font-bold text-gray-900">Add a new credit or debit card</h2>
                     <button type="button" onClick={() => navigate('/cart')}
@@ -342,12 +366,21 @@ const Checkout = () => {
 
             {/* ── Right column: Order Summary + Confirm Order ── */}
             <div className="lg:col-span-1">
-              <div className="card-premium p-6 sticky top-24">
+              <div
+                className="card-premium p-6 sticky top-24"
+                data-aoi-type="checkout-summary-card"
+                data-aoi-id="checkout-order-summary"
+              >
                 <h2 className="text-xl font-semibold text-textMain mb-4">Order Summary</h2>
 
                 <div className="max-h-64 overflow-y-auto mb-4">
                   {sortedCart.map((item) => (
-                    <div key={item.id} className="flex gap-3 mb-4 pb-4 border-b border-borderSoft">
+                    <div
+                      key={item.id}
+                      className="flex gap-3 mb-4 pb-4 border-b border-borderSoft"
+                      data-aoi-type="checkout-item-card"
+                      data-aoi-id={`checkout-item-${item.id}`}
+                    >
                       <img src={item.image} alt={item.name}
                         className="w-16 h-16 object-cover rounded" />
                       <div className="flex-1">
@@ -361,18 +394,15 @@ const Checkout = () => {
                   ))}
                 </div>
 
-                <div className="space-y-2 text-sm mb-6">
-                  <div className="flex justify-between text-textBody">
-                    <span>Subtotal</span>
-                    <span>₹{subtotal.toFixed(2)}</span>
-                  </div>
-                  <div className="border-t border-borderSoft pt-2 mt-2">
-                    <div className="flex justify-between text-lg font-semibold text-textMain">
-                      <span>Current Total</span>
-                      <span>₹{subtotal.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
+                <PriceBreakdown
+                  basePrice={subtotal}
+                  discount={0}
+                  priceAfterDiscount={subtotal}
+                  shippingCharges={0}
+                  platformFees={0}
+                  addOns={selectedAddOnEntries}
+                  onRemoveAddOn={handleRemoveAddOn}
+                />
 
                 {/* ── Confirm Order ── */}
                 <button

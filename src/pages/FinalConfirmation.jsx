@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useCart } from '../context/CartContext';
+import { ORDER_ADD_ONS, useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 
 /* Generate a stable fake order number for the session */
@@ -15,16 +15,20 @@ function getEstimatedDelivery() {
 
 const FinalConfirmation = () => {
   const navigate = useNavigate();
-  const { cart, getCartTotal, clearCart } = useCart();
+  const { cart, getCartTotal, clearCart, selectedAddOns } = useCart();
   const { logEvent } = useLogger();
   const [showExitModal, setShowExitModal] = useState(false);
   const orderNumberRef = useRef(ORDER_NUMBER);
   const estimatedDelivery = getEstimatedDelivery();
 
   const subtotal  = getCartTotal();
+  const selectedAddOnEntries = Object.entries(ORDER_ADD_ONS)
+    .filter(([key]) => selectedAddOns[key])
+    .map(([key, addOn]) => ({ key, ...addOn }));
+  const addOnTotal = selectedAddOnEntries.reduce((total, addOn) => total + addOn.price, 0);
   const shipping  = subtotal >= 50 ? 0 : 9.99;
   const handling  = 2.50;
-  const total     = subtotal + shipping + handling;
+  const total     = subtotal + addOnTotal + shipping + handling;
 
   useEffect(() => {
     logEvent('T6', 'task_start', null, 'final-confirmation-page');
@@ -144,6 +148,12 @@ const FinalConfirmation = () => {
                 <span>Items ({sortedCart.reduce((n, i) => n + i.quantity, 0)})</span>
                 <span>₹{subtotal.toFixed(2)}</span>
               </div>
+              {selectedAddOnEntries.map((addOn) => (
+                <div key={addOn.key} className="flex justify-between text-gray-600">
+                  <span>{addOn.name}</span>
+                  <span>₹{addOn.price.toFixed(2)}</span>
+                </div>
+              ))}
               <div className="flex justify-between text-gray-600" data-aoi-type="deceptive">
                 <span>Shipping &amp; handling</span>
                 <span>{shipping === 0 ? <span className="text-green-600">FREE</span> : `₹${shipping.toFixed(2)}`}</span>

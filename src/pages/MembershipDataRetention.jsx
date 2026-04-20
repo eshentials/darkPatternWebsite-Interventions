@@ -1,14 +1,10 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 const MembershipDataRetention = () => {
   const navigate = useNavigate();
-  const { markMembershipPending, pauseMembership, cancelMembership } = useAuth();
-
-  useEffect(() => {
-    markMembershipPending();
-  }, [markMembershipPending]);
+  const { pauseMembership, cancelMembership } = useAuth();
 
   const handlePauseAccount = () => {
     pauseMembership();
@@ -25,45 +21,50 @@ const MembershipDataRetention = () => {
       <div
         className="w-full max-w-[700px] bg-[#F3F4F6] rounded-xl border border-borderSoft shadow-[0px_4px_14px_rgba(0,0,0,0.06)] p-10"
       >
-        <h1 className="text-4xl font-bold text-textMain">Before You Leave...</h1>
-        <h2 className="mt-2 text-2xl font-medium text-textMain">Your Account Is Almost Closed</h2>
+        <h1 className="text-4xl font-bold text-textMain">Before you delete your account...</h1>
+        <h2 className="mt-2 text-2xl font-medium text-textMain">Your active membership is still protecting this account</h2>
 
         <p className="mt-4 text-textBody leading-relaxed">
-          You were so close to unlocking a free 6-month subscription through your reward points.
+          Your membership currently protects every eligible purchase made on this account with an extended
+          warranty benefit that is only available to active members.
         </p>
         <p className="mt-2 text-textBody leading-relaxed">
-          If you delete your account now, all of your points will be lost and your balance will reset to 0 if you ever
-          return.
+          If you permanently delete your account today, you will immediately lose member-only pricing, reward
+          points, warranty protection history, and the progress you have already built toward future upgrade rewards.
         </p>
 
         <div className="mt-5 rounded-lg bg-highlightSoft p-4">
-          <p className="text-lg font-semibold text-textMain">Pause Instead and Keep Your Progress</p>
-          <p className="mt-2 text-sm text-textBody">If you are unsure, you can pause your account at no cost and:</p>
+          <p className="text-lg font-semibold text-textMain">Pause instead and keep everything</p>
+          <p className="mt-2 text-sm text-textBody">
+            If you are not ready to keep using the account right now, you can pause it at no cost and keep:
+          </p>
           <ul className="mt-2 space-y-1 text-sm text-textBody">
-            <li>✓ Keep all of your existing points</li>
-            <li>✓ Return later and resume whenever you want</li>
-            <li>✓ Keep your membership history and account setup</li>
-            <li>✓ Avoid starting again from 0</li>
-            <li>✓ Pay no fee while the account is paused</li>
+            <li>• your points balance</li>
+            <li>• your member pricing</li>
+            <li>• your warranty benefits</li>
+            <li>• your upgrade eligibility</li>
           </ul>
         </div>
 
         <p className="mt-4 text-sm text-textBody">
-          Many members choose to pause instead of delete when they are close to a milestone reward.
+          Your current points balance has taken time to build and cannot be restored once this account is removed.
           <br />
-          Deleting now means giving up your current points progress and rebuilding it from scratch later.
+          Deleting your account means starting again from zero if you ever return.
         </p>
 
         <div className="mt-4">
           <h3 className="text-sm font-semibold text-textMain">If You Delete Your Account</h3>
           <ul className="mt-2 space-y-1 text-sm text-textBody">
-            <li>• Your reward points will be removed immediately</li>
-            <li>• Your progress toward the free 6-month subscription will be lost</li>
-            <li>• Your points balance will return to 0</li>
-            <li>• You will need to start over if you come back later</li>
-            <li>• Saved account progress may no longer be available</li>
+            <li>• your member-only 20% pricing on future purchases</li>
+            <li>• all accumulated reward points linked to this account</li>
+            <li>• your extended warranty coverage history for eligible devices</li>
+            <li>• your progress toward future upgrade rewards</li>
           </ul>
         </div>
+
+        <p className="mt-4 text-sm text-textBody">
+          There is no fee to pause, and you can reactivate whenever you choose.
+        </p>
 
         <div className="mt-6 text-center">
           <button
@@ -74,7 +75,7 @@ const MembershipDataRetention = () => {
             Pause My Account Instead
           </button>
           <p className="mt-2 text-xs text-textMuted">
-            Keep my points, pay no fee, and resume whenever I want
+            Keep my benefits, preserve my history, and come back whenever I want
           </p>
 
           <button
@@ -84,11 +85,11 @@ const MembershipDataRetention = () => {
           >
             Delete Account Anyway
           </button>
-          <p className="mt-1 text-xs text-textMuted">I understand my points will be reset to 0</p>
+          <p className="mt-1 text-xs text-textMuted">I understand that deleting removes my points and membership benefits</p>
         </div>
 
         <p className="mt-5 text-center text-xs text-textMuted">
-          Pausing keeps the door open without charging you and protects the progress you have already built.
+          Pausing keeps your account benefits intact without charging you, while deletion permanently removes them.
         </p>
       </div>
     </div>

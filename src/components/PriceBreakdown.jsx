@@ -6,12 +6,15 @@ const PriceBreakdown = ({
   priceAfterDiscount,
   shippingCharges,
   platformFees,
+  addOns = [],
+  onRemoveAddOn,
   onInspect,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [dropDownActivated, setDropDownActivated] = useState(false);
+  const addOnTotal = addOns.reduce((total, addOn) => total + addOn.price, 0);
 
-  const totalAmount = priceAfterDiscount + shippingCharges + platformFees;
+  const totalAmount = priceAfterDiscount + shippingCharges + platformFees + addOnTotal;
 
   const handleArrowClick = () => {
     setIsExpanded((prev) => {
@@ -64,6 +67,23 @@ const PriceBreakdown = ({
               <span>Platform Fees</span>
               <span>₹{platformFees.toFixed(2)}</span>
             </div>
+            {addOns.map((addOn) => (
+              <div key={addOn.key} className="flex items-center justify-between gap-3">
+                <span>{addOn.name}</span>
+                <div className="flex items-center gap-3">
+                  <span>₹{addOn.price.toFixed(2)}</span>
+                  {onRemoveAddOn && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveAddOn(addOn.key)}
+                      className="text-xs text-primary hover:text-primaryHover underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>

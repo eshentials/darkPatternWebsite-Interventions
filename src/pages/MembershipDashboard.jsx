@@ -35,20 +35,6 @@ const MembershipDashboard = () => {
       ctaLabel: 'Review membership',
       ctaHref: '/membership-terms',
     },
-    pending: {
-      label: 'Cancellation in progress',
-      highlight: 'warning',
-      details: [
-        { label: 'Plan', value: 'Tech Insider Club' },
-        { label: 'Status', value: 'Cancellation in progress', highlight: 'warning' },
-        { label: 'Current Access', value: 'Still not finalized' },
-        { label: 'Action Needed', value: 'Finish or leave the request' },
-      ],
-      title: 'Your membership change is not finished',
-      description: 'You started the cancellation flow but did not complete it yet, so the account is currently marked as in progress.',
-      ctaLabel: 'Continue membership flow',
-      ctaHref: '/membership-pause-prompt',
-    },
     cancelled: {
       label: 'Cancelled',
       highlight: 'error',

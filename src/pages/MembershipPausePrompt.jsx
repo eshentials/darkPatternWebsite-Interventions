@@ -1,20 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 
 const MembershipPausePrompt = () => {
   const navigate = useNavigate();
-  const { markMembershipPending } = useAuth();
   const [password, setPassword] = useState('');
   const [autoReactivate, setAutoReactivate] = useState(true);
 
-  useEffect(() => {
-    markMembershipPending();
-  }, [markMembershipPending]);
-
   const handleContinue = (event) => {
     event.preventDefault();
-    markMembershipPending();
     navigate('/data-retention-offer');
   };
 

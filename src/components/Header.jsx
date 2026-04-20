@@ -2,32 +2,28 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { useLogger } from '../context/LoggingContext';
 import { products, getCategories } from '../data/products';
 import tasksData from '../data/tasks.json';
+
+const DEFAULT_TASK_STATES = { t1: 'idle', t2: 'idle', t3: 'idle' };
 
 const Header = () => {
   const { user, logout, setUserSession } = useAuth();
   const { getCartItemsCount } = useCart();
-  const { participantId } = useLogger();
   const navigate = useNavigate();
 
   // Modal / menu state
-  const [showCreateUser, setShowCreateUser] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
-  const [formState, setFormState] = useState({
-    Password: '',
-    Age: '',
-    Gender: '',
-    Role: '',
-    'PPG Base': '',
-    'Pupil Baseline': '',
+  const [loginForm, setLoginForm] = useState({
+    key: '',
+    password: '',
   });
 
   // Task state: each task is 'idle' | 'running' | 'done'
-  const [taskStates, setTaskStates] = useState({ t1: 'idle', t2: 'idle', t3: 'idle' });
+  const [taskStates, setTaskStates] = useState(DEFAULT_TASK_STATES);
   const [activeModal, setActiveModal] = useState(null); // null | 'task1' | 'task2' | 'task3'
   const [taskSubmitting, setTaskSubmitting] = useState(false);
   const [taskFormPopup, setTaskFormPopup] = useState(null);
@@ -42,6 +38,38 @@ const Header = () => {
     task2: 'https://forms.office.com/r/SiKNEgRZCU',
     task3: 'https://forms.office.com/r/0VaMhaLgtv',
   };
+
+  const hasLoggedInUser = Boolean(user && user.key !== undefined && user.key !== null);
+  const taskSessionKey =
+    hasLoggedInUser && user?.sessionId ? `task-states:${user.sessionId}` : null;
+
+  useEffect(() => {
+    if (!taskSessionKey) {
+      setTaskStates(DEFAULT_TASK_STATES);
+      setActiveModal(null);
+      return;
+    }
+
+    const storedTaskStates = localStorage.getItem(taskSessionKey);
+    if (!storedTaskStates) {
+      setTaskStates(DEFAULT_TASK_STATES);
+      return;
+    }
+
+    try {
+      setTaskStates({
+        ...DEFAULT_TASK_STATES,
+        ...JSON.parse(storedTaskStates),
+      });
+    } catch {
+      setTaskStates(DEFAULT_TASK_STATES);
+    }
+  }, [taskSessionKey]);
+
+  useEffect(() => {
+    if (!taskSessionKey) return;
+    localStorage.setItem(taskSessionKey, JSON.stringify(taskStates));
+  }, [taskSessionKey, taskStates]);
 
   // Which task button is currently active in the navbar
   const activeTaskButton = (() => {
@@ -64,6 +92,7 @@ const Header = () => {
   };
 
   const handleStartTask = async (taskKey) => {
+    if (!hasLoggedInUser) return;
     const cfg = TASK_CONFIG[taskKey];
     setTaskSubmitting(true);
     await updateDbField(cfg.startCol, new Date().toISOString());
@@ -73,6 +102,7 @@ const Header = () => {
   };
 
   const handleEndTask = async (taskKey) => {
+    if (!hasLoggedInUser) return;
     const cfg = TASK_CONFIG[taskKey];
     await updateDbField(cfg.endCol, new Date().toISOString());
     setTaskStates((prev) => ({ ...prev, [cfg.stateKey]: 'done' }));
@@ -148,74 +178,57 @@ const Header = () => {
     navigate('/');
   };
 
-  const resetForm = () => {
-    setFormState({
-      Password: '',
-      Age: '',
-      Gender: '',
-      Role: '',
-      'PPG Base': '',
-      'Pupil Baseline': '',
+  const resetLoginForm = () => {
+    setLoginForm({
+      key: '',
+      password: '',
     });
     setFormError('');
   };
 
-  const openCreateUser = () => {
-    resetForm();
-    setShowCreateUser(true);
+  const openLogin = () => {
+    resetLoginForm();
+    setShowLogin(true);
   };
 
-  const closeCreateUser = () => {
-    setShowCreateUser(false);
+  const closeLogin = () => {
+    setShowLogin(false);
     setSubmitting(false);
     setFormError('');
   };
 
   const handleFieldChange = (field, value) => {
-    setFormState((prev) => ({ ...prev, [field]: value }));
+    setLoginForm((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleCreateUser = async (event) => {
+  const handleLogin = async (event) => {
     event.preventDefault();
     setSubmitting(true);
     setFormError('');
 
     try {
-      const response = await fetch('/api/create-user', {
+      const response = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...formState,
-          participantId,
+          key: loginForm.key,
+          password: loginForm.password,
         }),
       });
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || 'Unable to create user');
+        throw new Error(data.error || 'Unable to sign in');
       }
 
-      const key = data.key;
-      const createdUser = {
-        id: `user-${key}`,
-        email: `user${key}@techbuy.local`,
-        name: `User ${key}`,
-        role: formState.Role,
-        key,
-        participantId: data.participantId ?? participantId,
-        interventionLevel: data.interventionLevel ?? 1,
-        joinedDate: new Date().toISOString(),
-      };
-      setUserSession(createdUser);
-      closeCreateUser();
+      setUserSession(data.user);
+      closeLogin();
       navigate('/');
     } catch (error) {
       setFormError(error.message);
       setSubmitting(false);
     }
   };
-
-  const hasCreatedUser = Boolean(user && user.key !== undefined && user.key !== null);
 
   return (
     <>
@@ -332,50 +345,50 @@ const Header = () => {
             {/* Right nav */}
             <div className="flex items-center gap-2 shrink-0">
               {/* Sequential task buttons */}
-              {activeTaskButton === 'start1' && (
+              {hasLoggedInUser && activeTaskButton === 'start1' && (
                 <button type="button" onClick={() => setActiveModal('task1')}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   Start Task 1
                 </button>
               )}
-              {activeTaskButton === 'end1' && (
+              {hasLoggedInUser && activeTaskButton === 'end1' && (
                 <button type="button" onClick={() => handleEndTask('task1')}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   End Task 1
                 </button>
               )}
-              {activeTaskButton === 'start2' && (
+              {hasLoggedInUser && activeTaskButton === 'start2' && (
                 <button type="button" onClick={() => setActiveModal('task2')}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   Start Task 2
                 </button>
               )}
-              {activeTaskButton === 'end2' && (
+              {hasLoggedInUser && activeTaskButton === 'end2' && (
                 <button type="button" onClick={() => handleEndTask('task2')}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   End Task 2
                 </button>
               )}
-              {activeTaskButton === 'start3' && (
+              {hasLoggedInUser && activeTaskButton === 'start3' && (
                 <button type="button" onClick={() => setActiveModal('task3')}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   Start Task 3
                 </button>
               )}
-              {activeTaskButton === 'end3' && (
+              {hasLoggedInUser && activeTaskButton === 'end3' && (
                 <button type="button" onClick={() => handleEndTask('task3')}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   End Task 3
                 </button>
               )}
 
-              {!hasCreatedUser && (
+              {!hasLoggedInUser && (
                 <button
                   type="button"
-                  onClick={openCreateUser}
+                  onClick={openLogin}
                   className="hidden md:block px-3 py-2 rounded-lg text-sm text-textBody hover:text-primary transition"
                 >
-                  Create User
+                  Login
                 </button>
               )}
 
@@ -391,7 +404,7 @@ const Header = () => {
                 )}
               </Link>
 
-              {hasCreatedUser && (
+              {hasLoggedInUser && (
                 <div className="relative">
                   <button
                     type="button"
@@ -439,13 +452,13 @@ const Header = () => {
                 </div>
               )}
 
-              {!hasCreatedUser && (
+              {!hasLoggedInUser && (
                 <button
                   type="button"
-                  onClick={openCreateUser}
+                  onClick={openLogin}
                   className="md:hidden text-sm text-textBody hover:text-primary"
                 >
-                  Create User
+                  Login
                 </button>
               )}
             </div>
@@ -453,7 +466,7 @@ const Header = () => {
         </div>
       </header>
 
-      {activeModal && TASK_CONFIG[activeModal] && (
+      {hasLoggedInUser && activeModal && TASK_CONFIG[activeModal] && (
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
             <div className="mb-5 flex items-start justify-between gap-4">
@@ -495,16 +508,19 @@ const Header = () => {
         </div>
       )}
 
-      {showCreateUser && (
+      {showLogin && (
         <div className="fixed inset-0 z-[70] bg-white/80 flex items-center justify-center p-4">
           <div className="card-premium w-full max-w-xl p-6">
             <div className="mb-4 flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-xl font-semibold text-textMain">Create User</h2>
+                <h2 className="text-xl font-semibold text-textMain">Login</h2>
+                <p className="text-sm text-textBody mt-1">
+                  Sign in with your assigned user key and password.
+                </p>
               </div>
               <button
                 type="button"
-                onClick={closeCreateUser}
+                onClick={closeLogin}
                 className="text-textMuted hover:text-primary text-lg leading-none"
                 aria-label="Close"
               >
@@ -512,74 +528,29 @@ const Header = () => {
               </button>
             </div>
 
-            <form onSubmit={handleCreateUser} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-textMain mb-1">Key (auto-generated)</label>
-                <input value="Auto" disabled className="input-premium w-full text-sm" />
-              </div>
-
+            <form onSubmit={handleLogin} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-textMain mb-1">User Key</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={loginForm.key}
+                    onChange={(e) => handleFieldChange('key', e.target.value)}
+                    className="input-premium w-full text-sm"
+                    placeholder="Enter your user key"
+                  />
+                </div>
                 <div>
                   <label className="block text-sm font-medium text-textMain mb-1">Password</label>
                   <input
                     type="password"
                     required
-                    value={formState.Password}
-                    onChange={(e) => handleFieldChange('Password', e.target.value)}
+                    value={loginForm.password}
+                    onChange={(e) => handleFieldChange('password', e.target.value)}
                     className="input-premium w-full text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-textMain mb-1">Age</label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={formState.Age}
-                    onChange={(e) => handleFieldChange('Age', e.target.value)}
-                    className="input-premium w-full text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-textMain mb-1">Gender</label>
-                  <input
-                    type="text"
-                    required
-                    value={formState.Gender}
-                    onChange={(e) => handleFieldChange('Gender', e.target.value)}
-                    className="input-premium w-full text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-textMain mb-1">Role</label>
-                  <input
-                    type="text"
-                    required
-                    value={formState.Role}
-                    onChange={(e) => handleFieldChange('Role', e.target.value)}
-                    className="input-premium w-full text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-textMain mb-1">PPG Base</label>
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    value={formState['PPG Base']}
-                    onChange={(e) => handleFieldChange('PPG Base', e.target.value)}
-                    className="input-premium w-full text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-textMain mb-1">Pupil Baseline</label>
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    value={formState['Pupil Baseline']}
-                    onChange={(e) => handleFieldChange('Pupil Baseline', e.target.value)}
-                    className="input-premium w-full text-sm"
+                    placeholder="Enter your password"
                   />
                 </div>
               </div>
@@ -587,11 +558,11 @@ const Header = () => {
               {formError && <p className="text-sm text-error">{formError}</p>}
 
               <div className="flex items-center justify-end gap-2 pt-2">
-                <button type="button" className="btn-secondary" onClick={closeCreateUser}>
+                <button type="button" className="btn-secondary" onClick={closeLogin}>
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary" disabled={submitting}>
-                  {submitting ? 'Creating...' : 'Create User'}
+                  {submitting ? 'Signing in...' : 'Login'}
                 </button>
               </div>
             </form>
