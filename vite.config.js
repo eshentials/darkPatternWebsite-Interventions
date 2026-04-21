@@ -782,30 +782,19 @@ const createApiHandler = () => async (req, res, next) => {
         return;
       }
 
-      const usersCsv = await fs.readFile(USER_CSV_PATH, 'utf8');
-      const userLines = usersCsv.split(/\r?\n/).filter((line) => line.length > 0);
-      if (userLines.length <= 1) {
-        sendJson(res, 401, { error: 'Invalid user key or password' });
-        return;
-      }
-
-      const userHeader = parseCsvLine(userLines[0]);
-      const userRows = userLines.slice(1).map((line) => parseCsvLine(line));
-      const matchedRow = userRows.find((row) => {
-        const rowKey = row[userHeader.indexOf('Key')];
-        const rowPassword = row[userHeader.indexOf('Password')];
-        return String(rowKey) === String(key) && String(rowPassword) === String(password);
-      });
-
-      if (!matchedRow) {
-        sendJson(res, 401, { error: 'Invalid user key or password' });
-        return;
-      }
-
-      const userRecord = Object.fromEntries(
-        userHeader.map((field, index) => [field, matchedRow[index] ?? ''])
-      );
       const dbRow = await getDatabaseRowByKey(key);
+      if (!dbRow) {
+        sendJson(res, 401, { error: 'Invalid user key or password' });
+        return;
+      }
+
+      const storedKey = dbRow.User_Key;
+      const storedPassword = dbRow.User_Password;
+      if (String(storedKey) !== String(key) || String(storedPassword) !== String(password)) {
+        sendJson(res, 401, { error: 'Invalid user key or password' });
+        return;
+      }
+
       const interventionLevel = Number.parseInt(
         dbRow?.InterventionLevelNeeded || dbRow?.Study_Intervention_Level || '1',
         10
@@ -818,12 +807,12 @@ const createApiHandler = () => async (req, res, next) => {
           key: Number(key),
           email: `user${key}@techbuy.local`,
           name: `User ${key}`,
-          role: userRecord.Role || 'Customer',
-          age: userRecord.Age || '',
-          gender: userRecord.Gender || '',
+          role: dbRow.User_Role || 'Customer',
+          age: dbRow.User_Age || '',
+          gender: dbRow.User_Gender || '',
           participantId: dbRow?.Study_Participant_ID || '',
           interventionLevel,
-          isMember: String(userRecord.isMember || 'True') === 'True',
+          isMember: String(dbRow.User_isMember || 'True') === 'True',
           joinedDate: new Date().toISOString(),
         },
       });

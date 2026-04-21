@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { getOrCreateParticipantId, getOrCreateSessionId } from '../lib/experiment';
+import { getOrCreateParticipantId, getOrCreateSessionId, resetSessionId } from '../lib/experiment';
 
 const AuthContext = createContext();
 const DEFAULT_MEMBERSHIP_STATUS = 'active';
@@ -52,6 +52,7 @@ export const AuthProvider = ({ children }) => {
         name: 'Guest',
         joinedDate: new Date().toISOString(),
         isMember: true,
+        sessionId: resetSessionId('guest'),
       });
       setUser(guestUser);
       localStorage.setItem('user', JSON.stringify(guestUser));
@@ -124,9 +125,11 @@ export const AuthProvider = ({ children }) => {
   };
 
   const setUserSession = (userData) => {
+    const nextSessionId = resetSessionId(userData);
     // New users always start as members
     const enriched = attachSessionToUser({
       ...userData,
+      sessionId: nextSessionId,
       isMember: userData.isMember ?? true,
       membershipStatus: userData.membershipStatus ?? DEFAULT_MEMBERSHIP_STATUS,
       participantId: userData.participantId ?? getOrCreateParticipantId(),

@@ -7,14 +7,22 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from .aoi import AOIManager
-from .buffer import TelemetryBuffer
+from .baseline import BaselineCalibrator
+from .buffer import DataBuffer
 from .features import FeatureExtractor
-from .models import AOISetPayload, BaselinePayload, GP3Sample, MouseSample, WatchSample
-from .state_engine import StateEngine
+from .models import (
+    AOISetPayload,
+    BaselineSessionPayload,
+    BaselineStatsPayload,
+    GP3Sample,
+    MouseSample,
+    WatchSample,
+)
+from .state_engine import InterventionEngine
 
 
 SERVICE_DIR = Path(__file__).resolve().parent
-BASELINE_PATH = SERVICE_DIR / "pupil_baseline.json"
+BASELINE_PATH = SERVICE_DIR / "baseline_stats.json"
 
 
 class WebSocketBroadcaster:
@@ -40,9 +48,14 @@ class WebSocketBroadcaster:
 
 
 aoi_manager = AOIManager()
-telemetry_buffer = TelemetryBuffer(window_seconds=5.0)
-feature_extractor = FeatureExtractor(aoi_manager=aoi_manager, baseline_path=BASELINE_PATH)
-state_engine = StateEngine()
+baseline_calibrator = BaselineCalibrator(BASELINE_PATH)
+telemetry_buffer = DataBuffer(window_seconds=5.0)
+feature_extractor = FeatureExtractor(
+    aoi_manager=aoi_manager,
+    baseline_path=BASELINE_PATH,
+    baseline_calibrator=baseline_calibrator,
+)
+state_engine = InterventionEngine()
 broadcaster = WebSocketBroadcaster()
 
 app = FastAPI(title="Telemetry Intervention Service", version="0.1.0")
@@ -83,13 +96,31 @@ async def status() -> dict:
         "features": features.to_dict(),
         "engine": state_engine.status(),
         "aoi_definitions": aoi_manager.as_dict(),
+        "baseline": baseline_calibrator.status(),
     }
 
 
-@app.post("/baseline/pupil")
-async def update_pupil_baseline(payload: BaselinePayload) -> dict:
-    feature_extractor.set_pupil_baseline(mean=payload.pupil_mean, std=payload.pupil_std)
-    return {"success": True, "baseline": feature_extractor.pupil_baseline}
+@app.post("/baseline/start")
+async def start_baseline(payload: BaselineSessionPayload) -> dict:
+    baseline_calibrator.start(duration_seconds=payload.duration_seconds)
+    return {"success": True, "baseline": baseline_calibrator.status()}
+
+
+@app.post("/baseline/finish")
+async def finish_baseline() -> dict:
+    baseline = baseline_calibrator.finish()
+    return {"success": True, "baseline": baseline, "status": baseline_calibrator.status()}
+
+
+@app.post("/baseline/set")
+async def set_baseline(payload: BaselineStatsPayload) -> dict:
+    baseline = feature_extractor.set_baselines(
+        heart_rate_mean=payload.heart_rate_mean,
+        heart_rate_std=payload.heart_rate_std,
+        pupil_mean=payload.pupil_mean,
+        pupil_std=payload.pupil_std,
+    )
+    return {"success": True, "baseline": baseline}
 
 
 @app.post("/aois")
@@ -101,6 +132,7 @@ async def replace_aois(payload: AOISetPayload) -> dict:
 @app.post("/ingest/gp3")
 async def ingest_gp3(sample: GP3Sample) -> dict:
     stored = telemetry_buffer.add_gp3(sample.model_dump())
+    baseline_calibrator.ingest_gp3(stored)
     result = await process_and_maybe_emit()
     return {"accepted": True, "sample": stored, **result}
 
@@ -108,6 +140,7 @@ async def ingest_gp3(sample: GP3Sample) -> dict:
 @app.post("/ingest/watch")
 async def ingest_watch(sample: WatchSample) -> dict:
     stored = telemetry_buffer.add_watch(sample.model_dump())
+    baseline_calibrator.ingest_watch(stored)
     result = await process_and_maybe_emit()
     return {"accepted": True, "sample": stored, **result}
 

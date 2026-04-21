@@ -5,33 +5,68 @@ from collections import Counter
 from pathlib import Path
 
 from .aoi import AOIManager
+from .baseline import BaselineCalibrator
 from .models import FeatureSnapshot
 
 
 class FeatureExtractor:
-    def __init__(self, aoi_manager: AOIManager, baseline_path: Path):
+    def __init__(
+        self,
+        aoi_manager: AOIManager,
+        baseline_path: Path | None = None,
+        baseline_calibrator: BaselineCalibrator | None = None,
+    ):
         self.aoi_manager = aoi_manager
         self.baseline_path = baseline_path
-        self.pupil_baseline = {"mean": 3.0, "std": 0.3}
+        self.baseline_calibrator = baseline_calibrator
+        self.baselines = {
+            "heart_rate_mean": 70.0,
+            "heart_rate_std": 5.0,
+            "pupil_mean": 3.0,
+            "pupil_std": 0.3,
+        }
         self._load_baseline()
 
-    def set_pupil_baseline(self, mean: float, std: float) -> None:
-        self.pupil_baseline = {"mean": mean, "std": max(std, 1e-6)}
-        self.baseline_path.parent.mkdir(parents=True, exist_ok=True)
-        self.baseline_path.write_text(json.dumps(self.pupil_baseline, indent=2), encoding="utf-8")
+    def set_baselines(self, heart_rate_mean: float, heart_rate_std: float, pupil_mean: float, pupil_std: float) -> dict:
+        self.baselines = {
+            "heart_rate_mean": heart_rate_mean,
+            "heart_rate_std": max(heart_rate_std, 1e-6),
+            "pupil_mean": pupil_mean,
+            "pupil_std": max(pupil_std, 1e-6),
+        }
+        if self.baseline_calibrator is not None:
+            self.baseline_calibrator.set_manual(
+                heart_rate_mean=heart_rate_mean,
+                heart_rate_std=heart_rate_std,
+                pupil_mean=pupil_mean,
+                pupil_std=pupil_std,
+            )
+        elif self.baseline_path is not None:
+            self.baseline_path.parent.mkdir(parents=True, exist_ok=True)
+            self.baseline_path.write_text(json.dumps(self.baselines, indent=2), encoding="utf-8")
+        return dict(self.baselines)
 
     def _load_baseline(self) -> None:
-        if not self.baseline_path.exists():
+        if self.baseline_calibrator is not None:
+            self.baselines = self.baseline_calibrator.get_baseline()
+            return
+        if self.baseline_path is None or not self.baseline_path.exists():
             return
         try:
             data = json.loads(self.baseline_path.read_text(encoding="utf-8"))
-            mean = float(data.get("mean", self.pupil_baseline["mean"]))
-            std = max(float(data.get("std", self.pupil_baseline["std"])), 1e-6)
-            self.pupil_baseline = {"mean": mean, "std": std}
+            self.baselines = {
+                "heart_rate_mean": float(data.get("heart_rate_mean", self.baselines["heart_rate_mean"])),
+                "heart_rate_std": max(float(data.get("heart_rate_std", self.baselines["heart_rate_std"])), 1e-6),
+                "pupil_mean": float(data.get("pupil_mean", self.baselines["pupil_mean"])),
+                "pupil_std": max(float(data.get("pupil_std", self.baselines["pupil_std"])), 1e-6),
+            }
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             pass
 
     def compute(self, raw_window: dict[str, list[dict]], aligned_window: list[dict]) -> FeatureSnapshot:
+        if self.baseline_calibrator is not None:
+            self.baselines = self.baseline_calibrator.get_baseline()
+
         gp3 = raw_window["gp3"]
         watch = raw_window["watch"]
         mouse = raw_window["mouse"]
@@ -48,11 +83,16 @@ class FeatureExtractor:
             for sample in mouse
         ]
 
+        hr_values = [sample["heart_rate"] for sample in watch]
+        pupil_values = [sample["pupil_diameter"] for sample in gp3 if sample.get("pupil_diameter") is not None]
+        latest_gaze = gp3[-1] if gp3 else None
+        last_click_age_s = self._last_click_age(mouse, window_ended_at)
+
         hr_slope = self._linear_slope(
             [sample["timestamp"] for sample in watch],
-            [sample["heart_rate"] for sample in watch],
+            hr_values,
         )
-        p_z = self._pupil_z(gp3)
+        p_z = self._pupil_z(pupil_values)
         s_rate = self._saccade_rate(gp3)
         m_hesitation = self._mouse_hesitation(mouse)
         aoi_transitions = self._transition_count(gaze_aoi_series)
@@ -66,9 +106,15 @@ class FeatureExtractor:
             s_rate=s_rate,
             m_hesitation=m_hesitation,
             gaze_aoi=self._last_non_null(gaze_aoi_series),
+            gaze_x=latest_gaze.get("gaze_x") if latest_gaze else None,
+            gaze_y=latest_gaze.get("gaze_y") if latest_gaze else None,
             aoi_transitions=aoi_transitions,
             aoi_pair_transitions=pair_counts,
             active_mouse_aoi=self._last_non_null(mouse_aoi_series),
+            hr_mean=(sum(hr_values) / len(hr_values)) if hr_values else 0.0,
+            pupil_mean=(sum(pupil_values) / len(pupil_values)) if pupil_values else 0.0,
+            last_click_age_s=last_click_age_s,
+            recent_click_within_2s=last_click_age_s is not None and last_click_age_s <= 2.0,
             raw_counts={
                 "gp3": len(gp3),
                 "watch": len(watch),
@@ -77,13 +123,19 @@ class FeatureExtractor:
             },
         )
 
-    def _pupil_z(self, gp3_samples: list[dict]) -> float:
-        pupils = [sample["pupil_diameter"] for sample in gp3_samples if sample.get("pupil_diameter") is not None]
-        if not pupils:
+    def _pupil_z(self, pupil_values: list[float]) -> float:
+        if not pupil_values:
             return 0.0
-        current_mean = sum(pupils) / len(pupils)
-        baseline_std = max(self.pupil_baseline["std"], 1e-6)
-        return (current_mean - self.pupil_baseline["mean"]) / baseline_std
+        current_mean = sum(pupil_values) / len(pupil_values)
+        baseline_std = max(self.baselines["pupil_std"], 1e-6)
+        return (current_mean - self.baselines["pupil_mean"]) / baseline_std
+
+    @staticmethod
+    def _last_click_age(mouse_samples: list[dict], now: float) -> float | None:
+        for sample in reversed(mouse_samples):
+            if sample.get("event_type") == "click":
+                return max(now - sample["timestamp"], 0.0)
+        return None
 
     def _saccade_rate(self, gp3_samples: list[dict]) -> float:
         if len(gp3_samples) < 2:

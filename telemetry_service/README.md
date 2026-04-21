@@ -4,21 +4,24 @@ This module adds a standalone Python backend that:
 
 - buffers GP3, watch, and mouse streams in a 5-second sliding window
 - synchronizes disparate sampling rates onto a unified timeline
+- accepts a 60-second baseline calibration stream for heart rate and pupil diameter
 - maps gaze coordinates to static AOIs
 - extracts real-time physiological and behavioral features
-- runs an AOI-enhanced state machine with debounce and cooldown
+- runs a debounced intervention state machine with cooldown
 - broadcasts UI intervention events over WebSockets
 
 ## Architecture
 
 - `buffer.py`
   Sliding-window buffering and timestamp alignment.
+- `baseline.py`
+  Baseline calibration and persistence for resting HR and pupil signals.
 - `aoi.py`
   Static AOI registry and gaze-to-AOI lookup.
 - `features.py`
-  HR slope, pupil z-score, saccade rate, mouse hesitation, active AOI, and AOI transitions.
+  HR slope, pupil z-score, saccade rate, mouse hesitation, active AOI, and click recency.
 - `state_engine.py`
-  Debounced state-machine logic and global cooldown control.
+  Debounced `InterventionEngine` logic and global cooldown control.
 - `server.py`
   FastAPI entrypoint with HTTP ingest endpoints and WebSocket broadcasting.
 
@@ -39,14 +42,14 @@ You can replace them at runtime with `POST /aois`.
 
 The default state engine implements the requested logic with placeholder thresholds:
 
-- `productive_load_pass`
-  `P_z > 1.5`, gaze on `product_details`, low mouse hesitation.
+- `productive_evaluation_pass`
+  `P_z > 1.5`, low `S_rate`, low `M_hesitation`, no action.
 - `extraneous_load_confusion`
-  `P_z > 1.5`, high AOI transitions, high mouse hesitation, toggling across cost AOIs.
+  `P_z > 1.5`, high `S_rate`, high `M_hesitation` -> `clarity_popup`.
 - `urgency_trap`
-  steep positive `HR_slope`, gaze on `scarcity_timer`.
-- `hesitation_confirmshaming`
-  gaze toggling between `primary_cta` and `secondary_cta`, high mouse hesitation.
+  steep positive `HR_slope`, gaze on `scarcity_timer` -> `grounding_popup`.
+- `post_action_realization`
+  steep positive `HR_slope` within 2 seconds of a click -> `reversal_popup`.
 
 Execution rules:
 
@@ -78,7 +81,9 @@ Each ingest request recomputes the current 5-second window and, if a debounced s
 
 ### Config endpoints
 
-- `POST /baseline/pupil`
+- `POST /baseline/start`
+- `POST /baseline/finish`
+- `POST /baseline/set`
 - `POST /aois`
 - `GET /status`
 - `GET /health`
@@ -92,9 +97,11 @@ Broadcast payload shape:
 ```json
 {
   "type": "ui_intervention",
+  "trigger": "grounding_popup",
   "state": "urgency_trap",
   "action": "grounding_popup",
   "reason": "HR is rising while the user is fixating on the scarcity timer.",
+  "timestamp": 1684930.12,
   "cooldown_seconds": 45.0,
   "features": {
     "hr_slope": 2.4,
@@ -102,7 +109,7 @@ Broadcast payload shape:
     "s_rate": 3.1,
     "m_hesitation": 0.72,
     "gaze_aoi": "scarcity_timer",
-    "aoi_transitions": 5
+    "recent_click_within_2s": false
   }
 }
 ```
@@ -112,11 +119,12 @@ Broadcast payload shape:
 1. Stream normalized GP3 samples into `POST /ingest/gp3`.
 2. Stream heart-rate updates into `POST /ingest/watch`.
 3. Stream mouse movement and hover updates into `POST /ingest/mouse`.
-4. Open a WebSocket to `/ws/interventions`.
-5. When an intervention payload arrives, map `action` to your UI component:
+4. Before live evaluation, call `POST /baseline/start` and feed the initial 60 seconds of watch + pupil data.
+5. Open a WebSocket to `/ws/interventions`.
+6. When an intervention payload arrives, map `action` to your UI component:
    - `clarity_popup`
    - `grounding_popup`
-   - `neutral_reframing_tooltip`
+   - `reversal_popup`
 
 ## Notes
 

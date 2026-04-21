@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { products } from '../data/products';
+import { useAuth } from './AuthContext';
 
 const CartContext = createContext();
 const SNEAKED_ITEM_ID = 13;
-const CART_ADD_ONS_KEY = 'cart_add_ons';
+const LEGACY_CART_KEY = 'cart';
+const LEGACY_CART_ADD_ONS_KEY = 'cart_add_ons';
 
 export const ORDER_ADD_ONS = {
   warranty: {
@@ -36,6 +38,7 @@ export const useCart = () => {
 };
 
 export const CartProvider = ({ children }) => {
+  const { user } = useAuth();
   const [cart, setCart] = useState([]);
   const [cartLoaded, setCartLoaded] = useState(false);
   const [selectedAddOns, setSelectedAddOns] = useState(DEFAULT_SELECTED_ADD_ONS);
@@ -49,10 +52,19 @@ export const CartProvider = ({ children }) => {
   const sneakedItemWithDiscount = sneakedItem
     ? { ...sneakedItem, quantity: 1 }
     : null;
+  const cartStorageKey = user?.sessionId ? `cart:${user.sessionId}` : null;
+  const addOnsStorageKey = user?.sessionId ? `cart_add_ons:${user.sessionId}` : null;
 
   useEffect(() => {
-    // Load cart from localStorage
-    const storedCart = localStorage.getItem('cart');
+    if (!cartStorageKey || !addOnsStorageKey) {
+      setCart([]);
+      setSelectedAddOns(DEFAULT_SELECTED_ADD_ONS);
+      setCartLoaded(true);
+      return;
+    }
+
+    // Load cart for the active session only
+    const storedCart = localStorage.getItem(cartStorageKey);
     if (storedCart) {
       const parsedCart = JSON.parse(storedCart);
       const hydratedCart = parsedCart.map((item) => {
@@ -67,9 +79,11 @@ export const CartProvider = ({ children }) => {
         };
       });
       setCart(hydratedCart);
+    } else {
+      setCart([]);
     }
 
-    const storedAddOns = localStorage.getItem(CART_ADD_ONS_KEY);
+    const storedAddOns = localStorage.getItem(addOnsStorageKey);
     if (storedAddOns) {
       try {
         setSelectedAddOns({
@@ -79,19 +93,25 @@ export const CartProvider = ({ children }) => {
       } catch {
         setSelectedAddOns(DEFAULT_SELECTED_ADD_ONS);
       }
+    } else {
+      setSelectedAddOns(DEFAULT_SELECTED_ADD_ONS);
     }
 
+    localStorage.removeItem(LEGACY_CART_KEY);
+    localStorage.removeItem(LEGACY_CART_ADD_ONS_KEY);
+
     setCartLoaded(true);
-  }, [catalogById]);
+  }, [addOnsStorageKey, cartStorageKey, catalogById]);
 
   useEffect(() => {
-    // Save cart to localStorage
-    localStorage.setItem('cart', JSON.stringify(cart));
-  }, [cart]);
+    if (!cartStorageKey) return;
+    localStorage.setItem(cartStorageKey, JSON.stringify(cart));
+  }, [cart, cartStorageKey]);
 
   useEffect(() => {
-    localStorage.setItem(CART_ADD_ONS_KEY, JSON.stringify(selectedAddOns));
-  }, [selectedAddOns]);
+    if (!addOnsStorageKey) return;
+    localStorage.setItem(addOnsStorageKey, JSON.stringify(selectedAddOns));
+  }, [selectedAddOns, addOnsStorageKey]);
 
   const addToCart = (product, quantity = 1) => {
     setCart(prevCart => {

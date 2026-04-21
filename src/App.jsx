@@ -13,6 +13,7 @@ import ProductDetail from './pages/ProductDetail';
 import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
 import Profile from './pages/Profile';
+import ProfileDetail from './pages/ProfileDetail';
 import CancelMembership from './pages/CancelMembership';
 import Subscription from './pages/Subscription';
 import PrivacySettings from './pages/PrivacySettings';
@@ -39,6 +40,7 @@ function AppContent() {
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/subscription" element={<Subscription />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/profile/:sectionSlug/:itemSlug" element={<ProfileDetail />} />
         <Route path="/cancel-membership" element={<CancelMembership />} />
         <Route path="/privacy-settings" element={<PrivacySettings />} />
         <Route path="/settings" element={<Settings />} />

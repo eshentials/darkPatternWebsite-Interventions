@@ -5,7 +5,7 @@ from collections import deque
 from copy import deepcopy
 
 
-class TelemetryBuffer:
+class DataBuffer:
     def __init__(self, window_seconds: float = 5.0):
         self.window_seconds = window_seconds
         self.gp3 = deque()
@@ -81,3 +81,6 @@ class TelemetryBuffer:
         if timestamp - candidate["timestamp"] > max_staleness_s:
             return None
         return candidate
+
+
+TelemetryBuffer = DataBuffer

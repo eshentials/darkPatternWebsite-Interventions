@@ -1,41 +1,9 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { profileSections } from '../data/profileSections';
 
 const Profile = () => {
-  const sections = [
-    {
-      title: 'Digital content and devices',
-      items: ['Apps and more', 'Content Library', 'Devices', "Digital gifts you've received", 'Digital and device forum'],
-    },
-    {
-      title: 'Email alerts, messages, and ads',
-      items: ['Advertising preferences', 'Communication preferences', 'SMS alert preferences', 'Message Centre', 'Smart shopping notifications'],
-    },
-    {
-      title: 'More ways to pay',
-      items: ['Default purchase settings', 'Wallet settings', 'Coupons'],
-    },
-    {
-      title: 'Ordering and shopping preferences',
-      items: ['Leave packaging feedback', 'Lists', 'Manage saved IDs', 'Your shopping preferences', 'Your content', 'Language settings', 'Recalls and product safety alerts'],
-    },
-    {
-      title: 'Other accounts',
-      items: ['Account linking', 'Seller account', 'Cloud service portal'],
-    },
-    {
-      title: 'Shopping programs and rentals',
-      items: ['Household sharing', 'Subscribe & Save', "Kids' store by age"],
-    },
-    {
-      title: 'Subscriptions',
-      items: ['Email', 'Memberships & subscriptions', 'Manage Subscription'],
-    },
-    {
-      title: 'Manage your data',
-      items: ['Request your data', 'Manage app data access', 'Close your account', 'Privacy notice'],
-    },
-  ];
+  const sections = profileSections;
 
   return (
     <div className="min-h-screen bg-bgAlt py-8">
@@ -52,29 +20,29 @@ const Profile = () => {
                 {section.items.map((item, index) => {
                   const isSubscriptionRedirect =
                     section.title === 'Subscriptions' &&
-                    ((item === 'Memberships & subscriptions' && index === 1) ||
-                      (item === 'Manage Subscription' && index === 2));
+                    ((item.title === 'Memberships & subscriptions' && index === 1) ||
+                      (item.title === 'Manage Subscription' && index === 2));
 
                   if (isSubscriptionRedirect) {
                     return (
                       <Link
-                        key={item}
+                        key={item.slug}
                         to="/membership-dashboard"
                         className="block text-primary hover:text-primaryHover text-xl leading-tight"
                       >
-                        {item}
+                        {item.title}
                       </Link>
                     );
                   }
 
                   return (
-                    <button
-                      type="button"
-                      key={item}
-                      className="block text-left text-primary hover:text-primaryHover text-xl leading-tight"
+                    <Link
+                      key={item.slug}
+                      to={item.href}
+                      className="block text-primary hover:text-primaryHover text-xl leading-tight"
                     >
-                      {item}
-                    </button>
+                      {item.title}
+                    </Link>
                   );
                 })}
               </div>
