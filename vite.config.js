@@ -11,11 +11,7 @@ const DATABASE_CSV_PATH = path.join(DB_DIR, 'database.csv');
 const USER_SCHEMA_PATH = path.join(DB_DIR, 'User.json');
 const EVENT_LOG_PATH = path.join(DB_DIR, 'event_logs.jsonl');
 
-// ── Watch integration paths ──────────────────────────────────────────────
-const WATCH_DIR = path.resolve(process.cwd(), 'watch');
-const WATCH_SCRIPT = path.join(WATCH_DIR, 'watch.py');
-const WATCH_DATA_FILE = path.join(WATCH_DIR, 'watch_data.json');
-const WATCH_BASELINE_FILE = path.join(WATCH_DIR, 'baseline_calibration.json');
+
 
 // ── Eye tracker integration paths ────────────────────────────────────────────────
 const EYE_DIR = path.resolve(process.cwd(), 'eyetracker');
@@ -23,7 +19,7 @@ const EYE_SCRIPT = path.join(EYE_DIR, 'eyetracker.py');
 const EYE_DATA_FILE = path.join(EYE_DIR, 'eye_data.json');
 const EYE_BASELINE_FILE = path.join(EYE_DIR, 'eye_baseline.json');
 
-const USER_HEADERS = ['Key', 'Password', 'Age', 'Gender', 'Role', 'PPG Base', 'Pupil Baseline', 'isMember'];
+const USER_HEADERS = ['Key', 'Password', 'Age', 'Gender', 'Role', 'Pupil Baseline', 'isMember'];
 const USER_INPUT_FIELDS = USER_HEADERS.filter((header) => header !== 'Key' && header !== 'isMember');
 const DB_USER_COLUMN_MAP = {
   Key: 'User_Key',
@@ -31,7 +27,6 @@ const DB_USER_COLUMN_MAP = {
   Age: 'User_Age',
   Gender: 'User_Gender',
   Role: 'User_Role',
-  'PPG Base': 'User_PPG Base',
   'Pupil Baseline': 'User_Pupil Baseline',
   isMember: 'User_isMember',
 };
@@ -66,16 +61,6 @@ const STUDY_HEADERS = [
   'Study_T3_Highlight_Shown',
   'Study_T3_Final_Outcome',
   'Study_T3_End_Timestamp',
-  // Watch / HRV columns
-  'Study_Watch_Connected',
-  'Study_Baseline_HR',
-  'Study_Baseline_SDNN',
-  'Study_Baseline_RMSSD',
-  'Study_Baseline_pNN50',
-  'Study_Watch_Readings_Count',
-  'Study_Max_Stress_Score',
-  'Study_Stress_Windows_Count',
-  'Study_Stress_Elevated_Detected',
   // Eye tracker / Pupilometry columns
   'Study_Eye_Connected',
   'Study_Eye_Baseline_Pupil',
@@ -325,7 +310,6 @@ const syncUsersToDatabase = async () => {
         Age: Number(record.Age),
         Gender: record.Gender ?? '',
         Role: record.Role ?? '',
-        'PPG Base': Number(record['PPG Base']),
         'Pupil Baseline': Number(record['Pupil Baseline']),
         isMember: record.isMember ?? 'True',
         participantId: '',
@@ -433,140 +417,7 @@ const deriveStudyUpdatesFromLog = (row, logEntry) => {
   return updates;
 };
 
-// ── Watch child-process management ───────────────────────────────────────
-let watchProcess = null;
-let watchUserKey = null;
-let watchLastStatus = { connected: false, calibrating: false, monitoring: false, baseline_complete: false };
 
-const readWatchDataFile = () => {
-  try {
-    if (!fsSync.existsSync(WATCH_DATA_FILE)) return null;
-    return JSON.parse(fsSync.readFileSync(WATCH_DATA_FILE, 'utf8'));
-  } catch { return null; }
-};
-
-const readBaselineFile = () => {
-  try {
-    if (!fsSync.existsSync(WATCH_BASELINE_FILE)) return null;
-    return JSON.parse(fsSync.readFileSync(WATCH_BASELINE_FILE, 'utf8'));
-  } catch { return null; }
-};
-
-const updateWatchDatabaseRow = async (key, watchData) => {
-  if (key === undefined || key === null) return;
-  try {
-    const entries = watchData?.entries ?? [];
-    const baseline = entries.find((e) => e.watch_data?.is_baseline);
-    const readings = entries.filter((e) => !e.watch_data?.is_baseline);
-
-    const stressScores = readings.map((e) => e.watch_data?.stress_score ?? 0);
-    const stressWindows = readings.filter(
-      (e) => e.watch_data?.stress_level === 'Mild' || e.watch_data?.stress_level === 'High'
-    );
-    const stressElevated = readings.some((e) => e.watch_data?.stress_elevated === true);
-
-    await updateDatabaseRowByKey(key, {
-      Study_Watch_Connected: 'True',
-      Study_Baseline_HR: String(baseline?.watch_data?.baseline_metrics?.hr ?? ''),
-      Study_Baseline_SDNN: String(baseline?.watch_data?.baseline_metrics?.sdnn ?? ''),
-      Study_Baseline_RMSSD: String(baseline?.watch_data?.baseline_metrics?.rmssd ?? ''),
-      Study_Baseline_pNN50: String(baseline?.watch_data?.baseline_metrics?.pnn50 ?? ''),
-      Study_Watch_Readings_Count: String(readings.length),
-      Study_Max_Stress_Score: String(stressScores.length > 0 ? Math.max(...stressScores).toFixed(4) : ''),
-      Study_Stress_Windows_Count: String(stressWindows.length),
-      Study_Stress_Elevated_Detected: stressElevated ? 'True' : 'False',
-    });
-  } catch (err) {
-    console.error('[Watch] Error updating database row:', err);
-  }
-};
-
-const spawnWatchProcess = (userKey) => {
-  if (watchProcess) {
-    console.log('[Watch] Process already running, killing first...');
-    try { watchProcess.kill(); } catch {}
-    watchProcess = null;
-  }
-
-  watchUserKey = userKey;
-  watchLastStatus = { connected: false, calibrating: false, monitoring: false, baseline_complete: false };
-
-  const args = [
-    WATCH_SCRIPT,
-    '--output-dir', WATCH_DIR,
-    '--auto-calibrate',
-  ];
-
-  console.log(`[Watch] Spawning: python ${args.join(' ')}`);
-  watchProcess = spawn('python', args, {
-    cwd: process.cwd(),
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-
-  watchProcess.stdout.on('data', (data) => {
-    const lines = data.toString().split('\n').filter(Boolean);
-    for (const line of lines) {
-      if (line.startsWith('[STATUS]')) {
-        try {
-          const status = JSON.parse(line.slice(9));
-          console.log('[Watch] Status:', status.type, status.data ?? '');
-
-          if (status.type === 'connected') watchLastStatus.connected = true;
-          if (status.type === 'calibrating') watchLastStatus.calibrating = true;
-          if (status.type === 'baseline_complete') {
-            watchLastStatus.calibrating = false;
-            watchLastStatus.baseline_complete = true;
-          }
-          if (status.type === 'monitoring_started') watchLastStatus.monitoring = true;
-          if (status.type === 'stopped') {
-            watchLastStatus.monitoring = false;
-          }
-          if (status.type === 'window_processed' && watchUserKey != null) {
-            // Log each window as an event
-            appendEventLog({
-              timestamp: new Date().toISOString(),
-              user_key: watchUserKey,
-              task_id: 'WATCH',
-              event_type: 'watch_window',
-              watch_stress_level: status.data?.stress_level,
-              watch_stress_score: status.data?.stress_score,
-              watch_stress_elevated: status.data?.stress_elevated,
-              watch_hr: status.data?.hr,
-              watch_sequence: status.data?.sequence,
-            }).catch(() => {});
-            // Update aggregated row
-            const wd = readWatchDataFile();
-            if (wd) updateWatchDatabaseRow(watchUserKey, wd).catch(() => {});
-          }
-        } catch {}
-      } else {
-        console.log('[Watch stdout]', line);
-      }
-    }
-  });
-
-  watchProcess.stderr.on('data', (data) => {
-    console.error('[Watch stderr]', data.toString().trim());
-  });
-
-  watchProcess.on('close', (code) => {
-    console.log(`[Watch] Process exited with code ${code}`);
-    watchLastStatus.monitoring = false;
-    watchProcess = null;
-  });
-
-  return true;
-};
-
-const killWatchProcess = () => {
-  if (!watchProcess) return false;
-  try {
-    watchProcess.kill();
-  } catch {}
-  watchProcess = null;
-  watchLastStatus.monitoring = false;
-  return true;
-};
 
 // ── Eye tracker child-process management ────────────────────────────────────
 let eyeProcess = null;
@@ -723,10 +574,6 @@ const createApiHandler = () => async (req, res, next) => {
     '/api/update-db-field',
     '/api/log-event',
     '/api/get-study-config',
-    '/api/watch/start',
-    '/api/watch/status',
-    '/api/watch/stop',
-    '/api/watch/reset-baseline',
     '/api/eye/start',
     '/api/eye/status',
     '/api/eye/stop',
@@ -909,7 +756,6 @@ const createApiHandler = () => async (req, res, next) => {
         Age: Number(payload.Age),
         Gender: payload.Gender,
         Role: payload.Role,
-        'PPG Base': Number(payload['PPG Base']),
         'Pupil Baseline': Number(payload['Pupil Baseline']),
         isMember: 'True',
         participantId: payload.participantId ?? '',
@@ -934,50 +780,6 @@ const createApiHandler = () => async (req, res, next) => {
       });
       return;
     }
-    // ── Watch API routes ──────────────────────────────────────────────────
-    if (req.url === '/api/watch/start') {
-      const { key } = await parseRequestBody(req);
-      spawnWatchProcess(key ?? null);
-      sendJson(res, 200, { success: true, message: 'Watch process started' });
-      return;
-    }
-
-    if (req.url === '/api/watch/status') {
-      const watchData = readWatchDataFile();
-      const baseline = readBaselineFile();
-      const entries = watchData?.entries ?? [];
-      const latestEntry = entries.length > 0 ? entries[entries.length - 1] : null;
-
-      sendJson(res, 200, {
-        success: true,
-        running: watchProcess !== null,
-        ...watchLastStatus,
-        baseline_metrics: baseline?.baseline_metrics ?? null,
-        latest_entry: latestEntry,
-        readings_count: entries.filter((e) => !e.watch_data?.is_baseline).length,
-      });
-      return;
-    }
-
-    if (req.url === '/api/watch/stop') {
-      // Persist final watch data to database before stopping
-      if (watchUserKey != null) {
-        const wd = readWatchDataFile();
-        if (wd) await updateWatchDatabaseRow(watchUserKey, wd);
-      }
-      const killed = killWatchProcess();
-      sendJson(res, 200, { success: true, was_running: killed });
-      return;
-    }
-
-    if (req.url === '/api/watch/reset-baseline') {
-      try {
-        await fs.unlink(WATCH_BASELINE_FILE);
-      } catch {}
-      sendJson(res, 200, { success: true, message: 'Baseline reset' });
-      return;
-    }
-
     // ── Eye tracker API routes ─────────────────────────────────────────────
     if (req.url === '/api/eye/start') {
       const { key } = await parseRequestBody(req);
