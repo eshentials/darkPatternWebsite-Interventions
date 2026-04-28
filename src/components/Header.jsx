@@ -27,6 +27,7 @@ const Header = () => {
   const [activeModal, setActiveModal] = useState(null); // null | 'task1' | 'task2' | 'task3'
   const [taskSubmitting, setTaskSubmitting] = useState(false);
   const [taskFormPopup, setTaskFormPopup] = useState(null);
+  const [showLikertBanner, setShowLikertBanner] = useState(false);
 
   const TASK_CONFIG = {
     task1: { label: '1', data: tasksData.Task1, startCol: 'C1_T1_TIMESTAMP START', endCol: 'C1_T1_END TIMESTAMP', stateKey: 't1' },
@@ -38,6 +39,9 @@ const Header = () => {
     task2: 'https://forms.office.com/r/SiKNEgRZCU',
     task3: 'https://forms.office.com/r/0VaMhaLgtv',
   };
+  /** Shown after Task 3 completion, in addition to the main Task 3 form link. */
+  const TASK3_LIKERT_FORM_URL =
+    'https://forms.office.com/pages/responsepage.aspx?id=M4x5RUMbAUy_PtjWVdM4nHZQ00yytJ1Lk-Pv6HilT79UQVZSTjJRUkZVSEE1MzBON05SVllYQVBGWC4u&route=shorturl';
 
   const hasLoggedInUser = Boolean(user && user.key !== undefined && user.key !== null);
   const taskSessionKey =
@@ -47,6 +51,7 @@ const Header = () => {
     if (!taskSessionKey) {
       setTaskStates(DEFAULT_TASK_STATES);
       setActiveModal(null);
+      setShowLikertBanner(false);
       return;
     }
 
@@ -113,6 +118,10 @@ const Header = () => {
         taskLabel: cfg.label,
         url: formUrl,
       });
+    }
+    if (taskKey === 'task3') {
+      window.open(TASK3_LIKERT_FORM_URL, '_blank', 'noopener,noreferrer');
+      setShowLikertBanner(true);
     }
   };
 
@@ -591,12 +600,56 @@ const Header = () => {
               >
                 Open Task {taskFormPopup.taskLabel} Form
               </a>
+              {taskFormPopup.taskLabel === '3' && (
+                <a
+                  href={TASK3_LIKERT_FORM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-5 py-2.5 rounded-lg text-sm font-medium text-white bg-textMain hover:opacity-90 transition text-center"
+                >
+                  Open Likert questionnaire
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => setTaskFormPopup(null)}
                 className="px-5 py-2.5 rounded-lg text-sm font-medium border border-borderSoft text-textBody hover:bg-bgAlt transition"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showLikertBanner && (
+        <div
+          role="region"
+          aria-label="Likert questionnaire"
+          className="fixed bottom-0 left-0 right-0 z-[90] border-t border-borderSoft bg-white shadow-[0_-4px_24px_rgba(0,0,0,0.12)] px-4 py-4"
+        >
+          <div className="site-container flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-textMain">Likert questionnaire</p>
+              <p className="text-sm text-textBody mt-1">
+                Please complete the short Likert-scale questionnaire. It should have opened in a new tab; if not, use the button.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href={TASK3_LIKERT_FORM_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary hover:bg-primaryHover transition"
+              >
+                Open questionnaire
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowLikertBanner(false)}
+                className="px-4 py-2 rounded-lg text-sm font-medium border border-borderSoft text-textBody hover:bg-bgAlt transition"
+              >
+                Dismiss
               </button>
             </div>
           </div>
