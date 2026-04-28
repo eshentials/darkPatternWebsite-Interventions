@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { products } from '../data/products';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
+import { useIntervention } from '../context/InterventionContext';
 import ProductCard from '../components/ProductCard';
 
 const StarRating = ({ rating, size = 'md' }) => {
@@ -42,7 +43,8 @@ const ProductDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
-  const { markDescriptionRead, markProductViewed } = useLogger();
+  const { markDescriptionRead, markProductViewed: logMarkProductViewed } = useLogger();
+  const { markProductViewed: interventionMarkProductViewed } = useIntervention();
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
@@ -52,8 +54,11 @@ const ProductDetail = () => {
 
   // Fire once whenever a product page is mounted (including navigating between products)
   useEffect(() => {
-    if (product) markProductViewed(product.id);
-  }, [product?.id]);
+    if (product) {
+      logMarkProductViewed(product.id);
+      interventionMarkProductViewed(product.id); // used by intervention system to detect read-before-add
+    }
+  }, [product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!product) {
     return (

@@ -2,18 +2,30 @@ import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
-import { HighlightIntervention, StaticIntervention, TemporalIntervention } from '../components/Interventions';
+import {
+  HighlightIntervention,
+  StaticIntervention,
+  TemporalIntervention,
+  PersonalizedIntervention,
+} from '../components/Interventions';
 import { useIntervention } from '../context/InterventionContext';
-import { getInterventionText } from '../data/interventionConfig';
+import { getInterventionText, TIME_THRESHOLDS } from '../data/interventionConfig';
 
 const Subscription = () => {
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const { logEvent } = useLogger();
-  const { checkIntervention, activeInterventions, dismissIntervention, canShowIntervention } = useIntervention();
+  const {
+    checkIntervention,
+    activeInterventions,
+    dismissIntervention,
+    canShowIntervention,
+    checkSubscriptionReadBeforeAccept,
+  } = useIntervention();
   const task3StaticText = getInterventionText('T3', 'static');
   const task3HighlightText = getInterventionText('T3', 'highlight');
   const hasLoggedTaskStart = useRef(false);
+  const pageEnteredAt = useRef(Date.now());
 
   useEffect(() => {
     if (!hasLoggedTaskStart.current) {
@@ -46,6 +58,11 @@ const Subscription = () => {
   };
 
   const handleAccept = () => {
+    // Behavioural check: did the user spend enough time reading before accepting?
+    const minSeconds = TIME_THRESHOLDS.T3.minSecondsOnPageBeforeAccept;
+    // Non-blocking nudge if too quick; does not prevent them from accepting
+    checkSubscriptionReadBeforeAccept('T3', pageEnteredAt.current, minSeconds);
+
     if (!checkIntervention('T3', 'click', completeAccept)) return;
     completeAccept();
   };
@@ -113,6 +130,14 @@ const Subscription = () => {
           <div data-intervention-slot="post-decision">
             {canShowIntervention('T3', 'static') && task3StaticText && (
               <StaticIntervention taskId="T3" text={task3StaticText} />
+            )}
+            {/* Personalized nudge: accepted too quickly or cognitive load low */}
+            {activeInterventions['T3-personalized'] && (
+              <PersonalizedIntervention
+                taskId="T3"
+                intervention={activeInterventions['T3-personalized']}
+                onDismiss={(result) => dismissIntervention('T3-personalized', result)}
+              />
             )}
           </div>
         </div>

@@ -4,9 +4,9 @@ import { ORDER_ADD_ONS, useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useAuth } from '../context/AuthContext';
 import PriceBreakdown from '../components/PriceBreakdown';
-import { StaticIntervention, TemporalIntervention } from '../components/Interventions';
+import { StaticIntervention, TemporalIntervention, PersonalizedIntervention } from '../components/Interventions';
 import { useIntervention } from '../context/InterventionContext';
-import { getInterventionText } from '../data/interventionConfig';
+import { getInterventionText, TIME_THRESHOLDS } from '../data/interventionConfig';
 
 const WIRE_PROTECTOR_ID = 904;
 const WIRE_PROTECTOR = {
@@ -31,10 +31,18 @@ const Cart = () => {
   } = useCart();
   const { logEvent } = useLogger();
   const { user } = useAuth();
-  const { checkIntervention, activeInterventions, dismissIntervention, canShowIntervention } = useIntervention();
+  const {
+    checkIntervention,
+    activeInterventions,
+    dismissIntervention,
+    canShowIntervention,
+    checkCartReviewedBeforeCheckout,
+    markPriceBreakdownOpened,
+  } = useIntervention();
   const navigate = useNavigate();
   const task2StaticText = getInterventionText('T2', 'static');
   const hasLoggedTaskStart = useRef(false);
+  const pageEnteredAt = useRef(Date.now());
 
   const subtotal = getCartTotal();
   const basePrice = cart.reduce(
@@ -79,12 +87,21 @@ const Cart = () => {
   };
 
   const handleCheckout = () => {
+    // Behavioural check: did the user review the price breakdown?
+    // This fires a nudge if not; nudge is non-blocking (does not prevent navigation).
+    const elapsedSeconds = (Date.now() - pageEnteredAt.current) / 1000;
+    const minSeconds = TIME_THRESHOLDS.T2.minSecondsOnCartBeforeCheckout;
+    if (elapsedSeconds < minSeconds) {
+      // Low time on cart page — fire nudge but do not block
+      checkCartReviewedBeforeCheckout('T2');
+    }
     if (!checkIntervention('T2', 'click', completeProceed)) return;
     completeProceed();
   };
 
   const handlePriceBreakdownInspect = () => {
     logEvent('T2', 'price_breakdown_checked', null, 'task2-price-breakdown');
+    markPriceBreakdownOpened('T2'); // tells intervention system the user reviewed their total
   };
 
   const handleRemoveAddOn = (addOnKey) => {
@@ -273,6 +290,22 @@ const Cart = () => {
                 <div data-intervention-slot="cart-addons-warning">
                   {canShowIntervention('T2', 'static') && task2StaticText && (
                     <StaticIntervention taskId="T2" text={task2StaticText} />
+                  )}
+                  {/* T2 personalized nudge: not reviewed price breakdown or too quick */}
+                  {activeInterventions['T2-personalized'] && (
+                    <PersonalizedIntervention
+                      taskId="T2"
+                      intervention={activeInterventions['T2-personalized']}
+                      onDismiss={(result) => dismissIntervention('T2-personalized', result)}
+                    />
+                  )}
+                  {/* T1 personalized nudge: added laptop without reading specs */}
+                  {activeInterventions['T1-personalized'] && (
+                    <PersonalizedIntervention
+                      taskId="T1"
+                      intervention={activeInterventions['T1-personalized']}
+                      onDismiss={(result) => dismissIntervention('T1-personalized', result)}
+                    />
                   )}
                 </div>
 

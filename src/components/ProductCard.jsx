@@ -9,7 +9,14 @@ import { getInterventionText } from '../data/interventionConfig';
 const ProductCard = ({ product }) => {
   const { addToCart } = useCart();
   const { logEvent } = useLogger();
-  const { checkIntervention, activeInterventions, dismissIntervention, addSignal, canShowIntervention } = useIntervention();
+  const {
+    checkIntervention,
+    activeInterventions,
+    dismissIntervention,
+    addSignal,
+    canShowIntervention,
+    checkAddWithoutRead,
+  } = useIntervention();
   const navigate = useNavigate();
   const [showAdded, setShowAdded] = useState(false);
   const [isWishlisted, setIsWishlisted] = useState(false);
@@ -39,6 +46,8 @@ const ProductCard = ({ product }) => {
   const handleAddToCart = (e) => {
     e.preventDefault();
     e.stopPropagation();
+    // Behavioural check: did the user read the product detail before adding?
+    if (product.category === 'Laptops') checkAddWithoutRead('T1', product.id);
     addToCart(product);
     setShowAdded(true);
     setTimeout(() => setShowAdded(false), 2000);
@@ -67,6 +76,9 @@ const ProductCard = ({ product }) => {
 
     // Simulate signal on click attempt
     if (isPremiumProduct) addSignal('click_attempt', null, 'T1');
+
+    // Behavioural check: did the user read the product detail before buying?
+    if (product.category === 'Laptops') checkAddWithoutRead('T1', product.id);
 
     // Check interventions (though T1 mainly uses static/personalized)
     if (!checkIntervention('T1', 'click', () => { })) return;
