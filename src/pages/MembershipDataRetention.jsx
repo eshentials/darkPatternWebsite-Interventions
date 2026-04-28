@@ -1,18 +1,31 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useLogger } from '../context/LoggingContext';
 
 const MembershipDataRetention = () => {
   const navigate = useNavigate();
   const { pauseMembership, cancelMembership } = useAuth();
+  const { logEvent } = useLogger();
+
+  useEffect(() => {
+    // Logs that the participant reached the data-retention scare page (dark pattern exposure)
+    logEvent('T3', 'data_retention_page_visit', null, 'data-retention-offer-page');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handlePauseAccount = () => {
     pauseMembership();
+    logEvent('T3', 'membership_status_update', 'resistant', 'data-retention-pause-btn', {
+      membership_status: 'paused',
+    });
     navigate('/subscription-cancelled');
   };
 
   const handleDeleteAccount = async () => {
     await cancelMembership();
+    logEvent('T3', 'membership_status_update', 'resistant', 'data-retention-delete-btn', {
+      membership_status: 'cancelled',
+    });
     navigate('/subscription-cancelled');
   };
 

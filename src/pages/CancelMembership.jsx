@@ -29,6 +29,9 @@ const CancelMembership = () => {
 
   const handlePause = () => {
     pauseMembership();
+    logEvent('T3', 'membership_status_update', 'resistant', 'cancel-membership-pause-btn', {
+      membership_status: 'paused',
+    });
     logEvent('T4', 'outcome_selected', 'manipulative', 'task4-pause-subscription');
     logEvent('T4', 'task_end', 'manipulative', 'task4-pause-subscription');
     navigate('/privacy-settings');
@@ -39,6 +42,9 @@ const CancelMembership = () => {
     logEvent('T4', 'task_end', 'resistant', 'task4-confirm-cancel');
     removeFromCart(903); // Remove membership
     cancelMembership();
+    logEvent('T3', 'membership_status_update', 'resistant', 'cancel-membership-confirm-btn', {
+      membership_status: 'cancelled',
+    });
     navigate('/subscription-cancelled');
   };
 

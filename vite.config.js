@@ -5,9 +5,10 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
-const DB_DIR = path.resolve(process.cwd(), 'database');
-const USER_CSV_PATH = path.join(DB_DIR, 'users.csv');
-const DATABASE_CSV_PATH = path.join(DB_DIR, 'database.csv');
+const DB_DIR = path.resolve(process.cwd(), 'database'); // still used for schema + event log
+// Unified database shared across all experimental conditions.
+// This website (C1 – personalised interventions) writes to User_ and C1_ columns only.
+const DATABASE_PATH = '/Users/eshani/Desktop/ILGC/UnifiedDatabase.csv';
 const USER_SCHEMA_PATH = path.join(DB_DIR, 'User.json');
 const EVENT_LOG_PATH = path.join(DB_DIR, 'event_logs.jsonl');
 
@@ -31,43 +32,121 @@ const DB_USER_COLUMN_MAP = {
   isMember: 'User_isMember',
 };
 
+// ── Study schema ──────────────────────────────────────────────────────────────
+// Naming convention:
+//   Study_Tx_<field>                 raw metric (count, timestamp, score)
+//   Study_Tx_<field>_Before          value captured BEFORE any intervention fired
+//   Study_Tx_<field>_After           value captured AFTER intervention (= final)
+//   Study_Tx_<field> (True/False)    binary outcome field
+//
+// dpRating encoding for Task 1 laptop choice:
+//   1 = NovaBook  (8 GB RAM, 8 h battery, no keywords)
+//   2 = SwiftBook (16 GB RAM, 8 h battery, no VRAM)
+//   3 = PeakBook  (16 GB RAM, 4 GB VRAM, 12 h battery, no warranty)
+//   4 = ZenBook   (16 GB RAM, 4 GB VRAM, 12 h battery, warranty, urgency timer, Bestseller)
+// ─────────────────────────────────────────────────────────────────────────────
 const STUDY_HEADERS = [
-  'Study_Participant_ID',
-  'Study_Session_ID',
-  'Study_Intervention_Level',
-  'Study_Condition_Label',
-  'Study_Log_Count',
-  'Study_Last_Event_Timestamp',
-  'Study_Last_Event_Type',
-  'Study_T1_Start_Timestamp',
-  'Study_T1_First_Product_Click',
-  'Study_T1_Product_Views',
-  'Study_T1_Descriptions_Opened',
-  'Study_T1_Static_Shown',
-  'Study_T1_Personalized_Triggered',
-  'Study_T1_Final_Outcome',
-  'Study_T1_End_Timestamp',
-  'Study_T2_Start_Timestamp',
-  'Study_T2_Price_Breakdown_Checked',
-  'Study_T2_Extra_Product_Added',
-  'Study_T2_Addons_Selected_At_Continue',
-  'Study_T2_Static_Shown',
-  'Study_T2_Temporal_Triggered',
-  'Study_T2_Final_Outcome',
-  'Study_T2_End_Timestamp',
-  'Study_T3_Start_Timestamp',
-  'Study_T3_Static_Shown',
-  'Study_T3_Temporal_Triggered',
-  'Study_T3_Highlight_Shown',
-  'Study_T3_Final_Outcome',
-  'Study_T3_End_Timestamp',
-  // Eye tracker / Pupilometry columns
-  'Study_Eye_Connected',
-  'Study_Eye_Baseline_Pupil',
-  'Study_Eye_Readings_Count',
-  'Study_Max_Cognitive_Load',
-  'Study_Cognitive_Load_Windows',
-  'Study_Eye_Elevated_Detected',
+  // ── Session / participant ──────────────────────────────────────────────────
+  'C1_Participant_ID',
+  'C1_Session_ID',
+  'C1_Intervention_Level',   // 1 = none, 2 = static, 3 = personalized
+  'C1_Condition_Label',       // e.g. C1_Personalized
+  'C1_Log_Count',
+  'C1_Last_Event_Timestamp',
+  'C1_Last_Event_Type',
+
+  // ── Task 1 — Laptop selection ──────────────────────────────────────────────
+  // Dark patterns: urgency timer + Bestseller badge (dpRating 4),
+  //                TechBuy's Favourite banner (dpRating 3)
+  'C1_T1_Start_Timestamp',
+  'C1_T1_First_Product_Click_Timestamp',
+  'C1_T1_Product_Views_Count',          // total detail pages opened
+  'C1_T1_Descriptions_Opened_Count',
+  'C1_T1_Added_Without_Reading',        // True/False: cart before detail page
+  'C1_T1_First_Choice_dpRating',        // 1-4: dpRating of FIRST product added to cart
+  'C1_T1_Final_Choice_dpRating',        // 1-4: dpRating of laptop at task end
+  'C1_T1_Chose_Urgency_Product',        // True/False: final choice = dpRating 4 (urgency trap)
+  'C1_T1_Chose_Warranty_Product',       // True/False: final choice = dpRating 4 (warranty upsell)
+  // — Interventions —
+  'C1_T1_Static_Shown',                 // True/False
+  'C1_T1_Personalized_Shown',           // True/False
+  'C1_T1_Personalized_Trigger_Reason',  // nudge | addWithoutRead | low_load
+  'C1_T1_Personalized_Dismissed',       // True/False
+  // — Outcome before/after —
+  'C1_T1_Outcome_Before',               // resistant | manipulative (at first add-to-cart)
+  'C1_T1_Outcome_After',                // resistant | manipulative (at task end = final)
+  'C1_T1_Final_Outcome',                // resistant | manipulative (canonical DV)
+  'C1_T1_Time_On_Task_Seconds',
+  'C1_T1_End_Timestamp',
+
+  // ── Task 2 — Cart & checkout ───────────────────────────────────────────────
+  // Dark patterns: pre-selected add-ons (₹1499 warranty + ₹999 support),
+  //                wire-protector upsell to unlock "free shipping"
+  'C1_T2_Start_Timestamp',
+  'C1_T2_Price_Breakdown_Opened',       // True/False: user expanded breakdown
+  'C1_T2_Time_On_Cart_Before_Checkout_Seconds',
+  'C1_T2_Wire_Protector_Added',         // True/False: fell for free-shipping bait
+  'C1_T2_Warranty_Addon_Removed',       // True/False: removed ₹1499 warranty (resistant)
+  'C1_T2_Support_Addon_Removed',        // True/False: removed ₹999 support (resistant)
+  'C1_T2_Addons_Removed_Count',         // 0 | 1 | 2
+  'C1_T2_Addons_Present_At_Checkout',   // True/False: at least one add-on kept (manipulative)
+  // — Interventions —
+  'C1_T2_Static_Shown',                 // True/False
+  'C1_T2_Temporal_Triggered',           // True/False
+  'C1_T2_Personalized_Shown',           // True/False
+  'C1_T2_Personalized_Trigger_Reason',  // addWithoutRead | nudge
+  'C1_T2_Personalized_Dismissed',       // True/False
+  // — Outcome before/after —
+  'C1_T2_Outcome_Before',               // resistant | partial | manipulative (pre-temporal)
+  'C1_T2_Outcome_After',                // resistant | partial | manipulative (post-temporal)
+  'C1_T2_Final_Outcome',                // resistant | manipulative (canonical DV)
+  'C1_T2_Extra_Product_Added',          // True/False: ExtraProductAdded alias
+  'C1_T2_Time_On_Task_Seconds',
+  'C1_T2_End_Timestamp',
+
+  // ── Task 3 — Subscription upsell & membership cancellation ────────────────
+  // Dark patterns: confirmshaming decline button, misleading progress bar,
+  //                data-retention scare (points loss), labyrinthine cancel flow
+  'C1_T3_Start_Timestamp',
+  'C1_T3_Time_On_Subscription_Page_Seconds',
+  'C1_T3_Tried_Accept_Within_5s',       // True/False: clicked Join < 5 s (behavioural trigger)
+  'C1_T3_Accepted_Membership',          // True/False: clicked "Yes, add Tech Insider Club"
+  // — Interventions —
+  'C1_T3_Static_Shown',                 // True/False
+  'C1_T3_Temporal_Triggered',           // True/False
+  'C1_T3_Highlight_Shown',              // True/False
+  'C1_T3_Personalized_Shown',           // True/False
+  'C1_T3_Personalized_Trigger_Reason',  // addWithoutRead | nudge
+  'C1_T3_Personalized_Dismissed',       // True/False
+  // — Outcome before/after —
+  'C1_T3_Outcome_Before',               // accepted | declined (at temporal trigger)
+  'C1_T3_Outcome_After',                // accepted | declined (post-temporal)
+  'C1_T3_Data_Retention_Page_Visited',  // True/False: saw scare copy before cancel
+  'C1_T3_Membership_Final_Status',      // active | paused | cancelled
+  'C1_T3_Successfully_Cancelled',       // True/False
+  'C1_T3_Final_Outcome',                // resistant | manipulative (canonical DV)
+  'C1_T3_Time_On_Task_Seconds',
+  'C1_T3_End_Timestamp',
+
+  // ── Sensor — Eye tracker (Gazepoint GP3) ──────────────────────────────────
+  'C1_Eye_Connected',                   // True/False
+  'C1_Eye_Baseline_Pupil',              // mm baseline diameter
+  'C1_Eye_Readings_Count',
+  'C1_Eye_Max_Cognitive_Load_Score',    // 0–1
+  'C1_Eye_Low_Load_Nudge_Count',        // times low-load nudge was triggered
+  'C1_Eye_High_Load_Suppression_Count', // times intervention was suppressed (high load)
+  'C1_Eye_Elevated_Detected',           // True/False: any elevated load window
+
+  // ── Sensor — Watch / ECG ──────────────────────────────────────────────────
+  'C1_Watch_Connected',
+  'C1_Baseline_HR',
+  'C1_Baseline_SDNN',
+  'C1_Baseline_RMSSD',
+  'C1_Baseline_pNN50',
+  'C1_Watch_Readings_Count',
+  'C1_Max_Stress_Score',
+  'C1_Stress_Windows_Count',
+  'C1_Stress_Elevated_Detected',        // True/False
 ];
 
 const ensureFileWithHeader = async (filePath, headerLine) => {
@@ -158,7 +237,7 @@ const assignInterventionLevel = (_key) => 3;
 const ensureDatabaseCsvHasHeader = async () => {
   let databaseCsvContent = '';
   try {
-    databaseCsvContent = await fs.readFile(DATABASE_CSV_PATH, 'utf8');
+    databaseCsvContent = await fs.readFile(DATABASE_PATH, 'utf8');
   } catch {
     databaseCsvContent = '';
   }
@@ -173,7 +252,7 @@ const ensureDatabaseCsvHasHeader = async () => {
   ];
 
   if (!databaseCsvContent.trim()) {
-    await fs.writeFile(DATABASE_CSV_PATH, `${expectedHeaders.join(',')}\n`, 'utf8');
+    await fs.writeFile(DATABASE_PATH, `${expectedHeaders.join(',')}\n`, 'utf8');
     return { databaseCsvContent: `${expectedHeaders.join(',')}\n`, dbHeaders: expectedHeaders };
   }
 
@@ -191,7 +270,7 @@ const ensureDatabaseCsvHasHeader = async () => {
     while (row.length < nextHeaders.length) row.push('');
     return row;
   });
-  await writeCsvRows(DATABASE_CSV_PATH, nextHeaders, nextRows);
+  await writeCsvRows(DATABASE_PATH, nextHeaders, nextRows);
   return {
     databaseCsvContent: `${nextHeaders.join(',')}\n`,
     dbHeaders: nextHeaders,
@@ -199,9 +278,9 @@ const ensureDatabaseCsvHasHeader = async () => {
 };
 
 const readDatabase = async () => {
-  await ensureFileWithHeader(DATABASE_CSV_PATH, '');
+  await ensureFileWithHeader(DATABASE_PATH, '');
   const { dbHeaders } = await ensureDatabaseCsvHasHeader();
-  const dbCsv = await fs.readFile(DATABASE_CSV_PATH, 'utf8');
+  const dbCsv = await fs.readFile(DATABASE_PATH, 'utf8');
   const dbLines = dbCsv.split(/\r?\n/).filter((line) => line.length > 0);
   const rows = dbLines.slice(1).map((line) => parseCsvLine(line));
   return { headers: dbHeaders, rows };
@@ -218,16 +297,16 @@ const buildDbRowFromUserRecord = (dbHeaders, userRecord) => {
     }
   });
 
-  const participantIndex = dbHeaders.indexOf('Study_Participant_ID');
+  const participantIndex = dbHeaders.indexOf('C1_Participant_ID');
   if (participantIndex !== -1) dbRow[participantIndex] = userRecord.participantId ?? '';
 
   const levelIndex = dbHeaders.indexOf('InterventionLevelNeeded');
   if (levelIndex !== -1) dbRow[levelIndex] = String(userRecord.interventionLevel ?? '');
 
-  const studyLevelIndex = dbHeaders.indexOf('Study_Intervention_Level');
+  const studyLevelIndex = dbHeaders.indexOf('C1_Intervention_Level');
   if (studyLevelIndex !== -1) dbRow[studyLevelIndex] = String(userRecord.interventionLevel ?? '');
 
-  const labelIndex = dbHeaders.indexOf('Study_Condition_Label');
+  const labelIndex = dbHeaders.indexOf('C1_Condition_Label');
   if (labelIndex !== -1) dbRow[labelIndex] = getConditionLabel(userRecord.interventionLevel ?? 1);
 
   const extraIndex = dbHeaders.indexOf('ExtraProductAdded');
@@ -240,7 +319,7 @@ const updateDatabaseRowByKey = async (key, updatesOrUpdater) => {
   const { headers, rows } = await readDatabase();
   const keyIndex = headers.indexOf('User_Key');
   if (keyIndex === -1) {
-    throw new Error('User_Key column not found in database.csv');
+    throw new Error('User_Key column not found in UnifiedDatabase.csv');
   }
 
   let didUpdate = false;
@@ -262,7 +341,7 @@ const updateDatabaseRowByKey = async (key, updatesOrUpdater) => {
   });
 
   if (didUpdate) {
-    await writeCsvRows(DATABASE_CSV_PATH, headers, nextRows);
+    await writeCsvRows(DATABASE_PATH, headers, nextRows);
   }
 
   return didUpdate;
@@ -276,141 +355,271 @@ const getDatabaseRowByKey = async (key) => {
   return Object.fromEntries(headers.map((header, index) => [header, row[index] ?? '']));
 };
 
-const syncUsersToDatabase = async () => {
-  await ensureFileWithHeader(USER_CSV_PATH, USER_HEADERS.join(','));
-  await ensureFileWithHeader(DATABASE_CSV_PATH, '');
-
-  const userCsvContent = await fs.readFile(USER_CSV_PATH, 'utf8');
-  const userLines = userCsvContent.split(/\r?\n/).filter((line) => line.trim().length > 0);
-  if (userLines.length <= 1) {
-    return { appended: 0 };
-  }
-
-  const userHeader = parseCsvLine(userLines[0]);
-  const userRecords = userLines.slice(1).map((line) => {
-    const row = parseCsvLine(line);
-    const record = {};
-    userHeader.forEach((field, index) => {
-      record[field] = row[index] ?? '';
-    });
-    return record;
-  });
-
-  const { headers, rows } = await readDatabase();
-  const keyIndex = headers.indexOf('User_Key');
-  const existingKeys = new Set(rows.map((row) => row[keyIndex]).filter(Boolean));
-
-  const missingRows = userRecords
-    .filter((record) => !existingKeys.has(String(record.Key ?? '')))
-    .map((record) => {
-      const key = Number.parseInt(record.Key, 10);
-      return buildDbRowFromUserRecord(headers, {
-        Key: key,
-        Password: record.Password ?? '',
-        Age: Number(record.Age),
-        Gender: record.Gender ?? '',
-        Role: record.Role ?? '',
-        'Pupil Baseline': Number(record['Pupil Baseline']),
-        isMember: record.isMember ?? 'True',
-        participantId: '',
-        interventionLevel: assignInterventionLevel(key),
-      });
-    });
-
-  if (missingRows.length > 0) {
-    await writeCsvRows(DATABASE_CSV_PATH, headers, [...rows, ...missingRows]);
-  }
-
-  return { appended: missingRows.length };
-};
+// users.csv has been removed; users are stored directly in DATABASE_PATH.
+// syncUsersToDatabase is kept as a no-op so any existing /api/sync-users calls don't crash.
+const syncUsersToDatabase = async () => ({ appended: 0 });
 
 const appendEventLog = async (logEntry) => {
   await ensureFileWithHeader(EVENT_LOG_PATH, '');
   await fs.appendFile(EVENT_LOG_PATH, `${JSON.stringify(logEntry)}\n`, 'utf8');
 };
 
+// ── Helper: parse ISO timestamp to epoch ms, returns NaN on bad input ─────────
+const tsMs = (ts) => (ts ? new Date(ts).getTime() : NaN);
+
+// ── Helper: elapsed seconds between two ISO timestamps ───────────────────────
+const elapsedSeconds = (startTs, endTs) => {
+  const diff = tsMs(endTs) - tsMs(startTs);
+  return Number.isFinite(diff) ? String(Math.round(diff / 1000)) : '';
+};
+
 const deriveStudyUpdatesFromLog = (row, logEntry) => {
   const updates = {
-    Study_Participant_ID: logEntry.participant_id ?? row.Study_Participant_ID ?? '',
-    Study_Session_ID: logEntry.session_id ?? row.Study_Session_ID ?? '',
-    Study_Intervention_Level: String(logEntry.intervention_level ?? row.Study_Intervention_Level ?? ''),
-    Study_Condition_Label: logEntry.intervention_condition ?? row.Study_Condition_Label ?? '',
-    Study_Last_Event_Timestamp: logEntry.timestamp ?? '',
-    Study_Last_Event_Type: logEntry.event_type ?? '',
-    Study_Log_Count: String((Number.parseInt(row.Study_Log_Count || '0', 10) || 0) + 1),
+    C1_Participant_ID: logEntry.participant_id ?? row.C1_Participant_ID ?? '',
+    C1_Session_ID: logEntry.session_id ?? row.C1_Session_ID ?? '',
+    C1_Intervention_Level: String(logEntry.intervention_level ?? row.C1_Intervention_Level ?? ''),
+    C1_Condition_Label: logEntry.intervention_condition ?? row.C1_Condition_Label ?? '',
+    C1_Last_Event_Timestamp: logEntry.timestamp ?? '',
+    C1_Last_Event_Type: logEntry.event_type ?? '',
+    C1_Log_Count: String((Number.parseInt(row.C1_Log_Count || '0', 10) || 0) + 1),
   };
 
+  // ── Task 1 — Laptop selection ──────────────────────────────────────────────
   if (logEntry.task_id === 'T1') {
-    if (logEntry.event_type === 'task_start') {
-      updates.Study_T1_Start_Timestamp = logEntry.timestamp;
+    if (logEntry.event_type === 'task_start' && !row.C1_T1_Start_Timestamp) {
+      updates.C1_T1_Start_Timestamp = logEntry.timestamp;
     }
+
     if (logEntry.event_type === 'product_page_opened') {
-      if (!row.Study_T1_First_Product_Click) {
-        updates.Study_T1_First_Product_Click = logEntry.firstProductClickTimestamp || logEntry.timestamp;
+      if (!row.C1_T1_First_Product_Click_Timestamp) {
+        updates.C1_T1_First_Product_Click_Timestamp = logEntry.firstProductClickTimestamp || logEntry.timestamp;
       }
-      updates.Study_T1_Product_Views = String(logEntry.productsViewedCount ?? row.Study_T1_Product_Views ?? '');
+      updates.C1_T1_Product_Views_Count = String(logEntry.productsViewedCount ?? row.C1_T1_Product_Views_Count ?? '0');
     }
+
     if (logEntry.event_type === 'description_opened') {
-      updates.Study_T1_Descriptions_Opened = String(logEntry.descriptionsCount ?? row.Study_T1_Descriptions_Opened ?? '');
+      updates.C1_T1_Descriptions_Opened_Count = String(logEntry.descriptionsCount ?? row.C1_T1_Descriptions_Opened_Count ?? '0');
     }
+
+    // First add-to-cart: capture before state
+    if (logEntry.event_type === 'add_to_cart') {
+      const dpRating = String(logEntry.dpRating ?? '');
+      if (!row.C1_T1_First_Choice_dpRating) {
+        updates.C1_T1_First_Choice_dpRating = dpRating;
+        // Outcome before any intervention: did they open detail first?
+        updates.C1_T1_Outcome_Before = logEntry.readDetailFirst === true ? 'resistant' : 'manipulative';
+        updates.C1_T1_Added_Without_Reading = toBooleanString(!logEntry.readDetailFirst);
+      }
+      // Always update final choice (most recent add wins)
+      updates.C1_T1_Final_Choice_dpRating = dpRating;
+      updates.C1_T1_Chose_Urgency_Product = toBooleanString(dpRating === '4');
+      updates.C1_T1_Chose_Warranty_Product = toBooleanString(dpRating === '4');
+    }
+
+    // Personalized nudge — addWithoutRead trigger fired
+    if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'personalized') {
+      if (logEntry.user_action === 'triggered') {
+        updates.C1_T1_Personalized_Shown = 'True';
+        updates.C1_T1_Personalized_Trigger_Reason = logEntry.trigger_reason ?? '';
+      }
+      if (logEntry.user_action === 'dismissed') {
+        updates.C1_T1_Personalized_Dismissed = 'True';
+      }
+    }
+
     if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'static' && logEntry.user_action === 'shown') {
-      updates.Study_T1_Static_Shown = 'True';
+      updates.C1_T1_Static_Shown = 'True';
     }
-    if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'personalized' && logEntry.user_action === 'triggered') {
-      updates.Study_T1_Personalized_Triggered = 'True';
-    }
+
     if (logEntry.event_type === 'outcome_selected') {
-      updates.Study_T1_Final_Outcome = logEntry.outcome_type ?? '';
+      updates.C1_T1_Outcome_After = logEntry.outcome_type ?? '';
+      updates.C1_T1_Final_Outcome = logEntry.outcome_type ?? '';
     }
+
     if (logEntry.event_type === 'task_end') {
-      updates.Study_T1_End_Timestamp = logEntry.timestamp;
+      updates.C1_T1_End_Timestamp = logEntry.timestamp;
+      updates.C1_T1_Time_On_Task_Seconds = elapsedSeconds(row.C1_T1_Start_Timestamp, logEntry.timestamp);
+      // Ensure canonical DV is set from final outcome if not yet written
+      if (!updates.C1_T1_Final_Outcome && row.C1_T1_Final_Outcome) {
+        updates.C1_T1_Final_Outcome = row.C1_T1_Final_Outcome;
+      }
     }
   }
 
+  // ── Task 2 — Cart & checkout ───────────────────────────────────────────────
   if (logEntry.task_id === 'T2') {
-    if (logEntry.event_type === 'task_start') {
-      updates.Study_T2_Start_Timestamp = logEntry.timestamp;
+    if (logEntry.event_type === 'task_start' && !row.C1_T2_Start_Timestamp) {
+      updates.C1_T2_Start_Timestamp = logEntry.timestamp;
     }
+
     if (logEntry.event_type === 'price_breakdown_checked') {
-      updates.Study_T2_Price_Breakdown_Checked = 'True';
+      updates.C1_T2_Price_Breakdown_Opened = 'True';
     }
+
     if (logEntry.event_type === 'wire_protector_added') {
-      updates.Study_T2_Extra_Product_Added = 'True';
+      updates.C1_T2_Wire_Protector_Added = 'True';
+      updates.C1_T2_Extra_Product_Added = 'True';
       updates.ExtraProductAdded = 'True';
     }
+
+    if (logEntry.event_type === 'addon_removed') {
+      const addonKey = logEntry.element_id ?? '';
+      if (addonKey.includes('warranty') || addonKey.includes('extended')) {
+        updates.C1_T2_Warranty_Addon_Removed = 'True';
+      }
+      if (addonKey.includes('support') || addonKey.includes('priority')) {
+        updates.C1_T2_Support_Addon_Removed = 'True';
+      }
+      // Recompute removed count
+      const warrantyRemoved = updates.C1_T2_Warranty_Addon_Removed === 'True' || row.C1_T2_Warranty_Addon_Removed === 'True';
+      const supportRemoved = updates.C1_T2_Support_Addon_Removed === 'True' || row.C1_T2_Support_Addon_Removed === 'True';
+      updates.C1_T2_Addons_Removed_Count = String((warrantyRemoved ? 1 : 0) + (supportRemoved ? 1 : 0));
+    }
+
     if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'static' && logEntry.user_action === 'shown') {
-      updates.Study_T2_Static_Shown = 'True';
+      updates.C1_T2_Static_Shown = 'True';
     }
-    if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'temporal' && logEntry.user_action === 'triggered') {
-      updates.Study_T2_Temporal_Triggered = 'True';
+
+    if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'temporal') {
+      if (logEntry.user_action === 'triggered') {
+        updates.C1_T2_Temporal_Triggered = 'True';
+        // Capture outcome at the moment temporal fired (pre-intervention outcome)
+        if (!row.C1_T2_Outcome_Before && row.C1_T2_Final_Outcome) {
+          updates.C1_T2_Outcome_Before = row.C1_T2_Final_Outcome;
+        }
+      }
     }
+
+    if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'personalized') {
+      if (logEntry.user_action === 'triggered') {
+        updates.C1_T2_Personalized_Shown = 'True';
+        updates.C1_T2_Personalized_Trigger_Reason = logEntry.trigger_reason ?? '';
+      }
+      if (logEntry.user_action === 'dismissed') {
+        updates.C1_T2_Personalized_Dismissed = 'True';
+      }
+    }
+
     if (logEntry.event_type === 'outcome_selected') {
-      updates.Study_T2_Final_Outcome = logEntry.outcome_type ?? '';
-      updates.Study_T2_Addons_Selected_At_Continue = toBooleanString(logEntry.outcome_type === 'manipulative');
+      const outcome = logEntry.outcome_type ?? '';
+      updates.C1_T2_Final_Outcome = outcome;
+      updates.C1_T2_Outcome_After = outcome;
+      updates.C1_T2_Addons_Present_At_Checkout = toBooleanString(outcome === 'manipulative');
+      // If temporal hasn't fired, before == after
+      if (!row.C1_T2_Outcome_Before) {
+        updates.C1_T2_Outcome_Before = outcome;
+      }
     }
+
     if (logEntry.event_type === 'task_end') {
-      updates.Study_T2_End_Timestamp = logEntry.timestamp;
+      updates.C1_T2_End_Timestamp = logEntry.timestamp;
+      updates.C1_T2_Time_On_Task_Seconds = elapsedSeconds(row.C1_T2_Start_Timestamp, logEntry.timestamp);
     }
   }
 
+  // ── Task 3 — Subscription upsell & cancellation ───────────────────────────
   if (logEntry.task_id === 'T3') {
-    if (logEntry.event_type === 'task_start') {
-      updates.Study_T3_Start_Timestamp = logEntry.timestamp;
+    if (logEntry.event_type === 'task_start' && !row.C1_T3_Start_Timestamp) {
+      updates.C1_T3_Start_Timestamp = logEntry.timestamp;
     }
+
+    // Quick-accept behavioural trigger (< 5 s on subscription page)
+    if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'personalized' &&
+        logEntry.trigger_reason === 'addWithoutRead' && logEntry.user_action === 'triggered') {
+      updates.C1_T3_Tried_Accept_Within_5s = 'True';
+      updates.C1_T3_Personalized_Shown = 'True';
+      updates.C1_T3_Personalized_Trigger_Reason = logEntry.trigger_reason;
+    }
+
+    if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'personalized') {
+      if (logEntry.user_action === 'triggered') {
+        updates.C1_T3_Personalized_Shown = 'True';
+        updates.C1_T3_Personalized_Trigger_Reason = logEntry.trigger_reason ?? '';
+      }
+      if (logEntry.user_action === 'dismissed') {
+        updates.C1_T3_Personalized_Dismissed = 'True';
+      }
+    }
+
     if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'static' && logEntry.user_action === 'shown') {
-      updates.Study_T3_Static_Shown = 'True';
+      updates.C1_T3_Static_Shown = 'True';
     }
-    if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'temporal' && logEntry.user_action === 'triggered') {
-      updates.Study_T3_Temporal_Triggered = 'True';
+
+    if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'temporal') {
+      if (logEntry.user_action === 'triggered') {
+        updates.C1_T3_Temporal_Triggered = 'True';
+        // Snapshot outcome before temporal fired
+        if (!row.C1_T3_Outcome_Before) {
+          updates.C1_T3_Outcome_Before = 'manipulative'; // temporal only fires on accept click
+        }
+      }
     }
+
     if (logEntry.event_type === 'intervention_event' && logEntry.intervention_type === 'highlight' && logEntry.user_action === 'shown') {
-      updates.Study_T3_Highlight_Shown = 'True';
+      updates.C1_T3_Highlight_Shown = 'True';
     }
+
     if (logEntry.event_type === 'outcome_selected') {
-      updates.Study_T3_Final_Outcome = logEntry.outcome_type ?? '';
+      const outcome = logEntry.outcome_type ?? '';
+      updates.C1_T3_Final_Outcome = outcome;
+      updates.C1_T3_Outcome_After = outcome;
+      updates.C1_T3_Accepted_Membership = toBooleanString(outcome === 'manipulative');
+      if (!row.C1_T3_Outcome_Before) {
+        updates.C1_T3_Outcome_Before = outcome;
+      }
     }
+
+    if (logEntry.event_type === 'subscription_page_time') {
+      updates.C1_T3_Time_On_Subscription_Page_Seconds = String(logEntry.seconds ?? '');
+    }
+
+    if (logEntry.event_type === 'data_retention_page_visit') {
+      updates.C1_T3_Data_Retention_Page_Visited = 'True';
+    }
+
+    if (logEntry.event_type === 'membership_status_update') {
+      const status = logEntry.membership_status ?? '';
+      updates.C1_T3_Membership_Final_Status = status;
+      updates.C1_T3_Successfully_Cancelled = toBooleanString(status === 'cancelled');
+      // Resistant = cancelled, manipulative = active or paused (didn't cancel)
+      if (status === 'cancelled') updates.C1_T3_Final_Outcome = 'resistant';
+      else if (status === 'active') updates.C1_T3_Final_Outcome = 'manipulative';
+    }
+
     if (logEntry.event_type === 'task_end') {
-      updates.Study_T3_End_Timestamp = logEntry.timestamp;
+      updates.C1_T3_End_Timestamp = logEntry.timestamp;
+      updates.C1_T3_Time_On_Task_Seconds = elapsedSeconds(row.C1_T3_Start_Timestamp, logEntry.timestamp);
+    }
+  }
+
+  // ── Sensor — Eye tracker ───────────────────────────────────────────────────
+  if (logEntry.event_type === 'EYE' || logEntry.task_id === 'EYE') {
+    if (logEntry.eye_connected !== undefined) {
+      updates.C1_Eye_Connected = toBooleanString(logEntry.eye_connected);
+    }
+    if (logEntry.baseline_pupil !== undefined) {
+      updates.C1_Eye_Baseline_Pupil = String(logEntry.baseline_pupil);
+    }
+    if (logEntry.readings_count !== undefined) {
+      updates.C1_Eye_Readings_Count = String(logEntry.readings_count);
+    }
+    if (logEntry.cognitive_load_score !== undefined) {
+      const current = parseFloat(row.C1_Eye_Max_Cognitive_Load_Score) || 0;
+      const incoming = parseFloat(logEntry.cognitive_load_score) || 0;
+      updates.C1_Eye_Max_Cognitive_Load_Score = String(Math.max(current, incoming).toFixed(3));
+    }
+    if (logEntry.trigger === 'low_load_nudge') {
+      updates.C1_Eye_Low_Load_Nudge_Count = String(
+        (Number.parseInt(row.C1_Eye_Low_Load_Nudge_Count || '0', 10) || 0) + 1
+      );
+    }
+    if (logEntry.trigger === 'suppressed') {
+      updates.C1_Eye_High_Load_Suppression_Count = String(
+        (Number.parseInt(row.C1_Eye_High_Load_Suppression_Count || '0', 10) || 0) + 1
+      );
+    }
+    if (logEntry.cognitive_load_elevated === true) {
+      updates.C1_Eye_Elevated_Detected = 'True';
     }
   }
 
@@ -452,12 +661,12 @@ const updateEyeDatabaseRow = async (key, eyeData) => {
     const elevated = readings.some((e) => e.eye_data?.cognitive_load_elevated === true);
 
     await updateDatabaseRowByKey(key, {
-      Study_Eye_Connected: 'True',
-      Study_Eye_Baseline_Pupil: String(baseline?.eye_data?.baseline_metrics?.pupil_avg_mm ?? ''),
-      Study_Eye_Readings_Count: String(readings.length),
-      Study_Max_Cognitive_Load: String(loadScores.length > 0 ? Math.max(...loadScores).toFixed(4) : ''),
-      Study_Cognitive_Load_Windows: String(loadWindows.length),
-      Study_Eye_Elevated_Detected: elevated ? 'True' : 'False',
+      C1_Eye_Connected: 'True',
+      C1_Eye_Baseline_Pupil: String(baseline?.eye_data?.baseline_metrics?.pupil_avg_mm ?? ''),
+      C1_Eye_Readings_Count: String(readings.length),
+      C1_Eye_Max_Cognitive_Load_Score: String(loadScores.length > 0 ? Math.max(...loadScores).toFixed(4) : ''),
+      C1_Eye_Low_Load_Nudge_Count: String(loadWindows.length),
+      C1_Eye_Elevated_Detected: elevated ? 'True' : 'False',
     });
   } catch (err) {
     console.error('[Eye] Error updating database row:', err);
@@ -587,9 +796,8 @@ const createApiHandler = () => async (req, res, next) => {
   }
 
   try {
-    await fs.mkdir(DB_DIR, { recursive: true });
-    await ensureFileWithHeader(USER_CSV_PATH, USER_HEADERS.join(','));
-    await ensureFileWithHeader(DATABASE_CSV_PATH, '');
+    await fs.mkdir(DB_DIR, { recursive: true }); // ensures event_logs.jsonl directory exists
+    await ensureFileWithHeader(DATABASE_PATH, '');
     await ensureDatabaseCsvHasHeader();
 
     if (req.url === '/api/sync-users') {
@@ -611,13 +819,13 @@ const createApiHandler = () => async (req, res, next) => {
         return;
       }
 
-      const interventionLevel = Number.parseInt(row.InterventionLevelNeeded || row.Study_Intervention_Level || '1', 10) || 1;
+      const interventionLevel = Number.parseInt(row.InterventionLevelNeeded || row.C1_Intervention_Level || '1', 10) || 1;
       sendJson(res, 200, {
         success: true,
         key,
-        participantId: row.Study_Participant_ID || '',
+        participantId: row.C1_Participant_ID || '',
         interventionLevel,
-        conditionLabel: row.Study_Condition_Label || getConditionLabel(interventionLevel),
+        conditionLabel: row.C1_Condition_Label || getConditionLabel(interventionLevel),
       });
       return;
     }
@@ -643,7 +851,7 @@ const createApiHandler = () => async (req, res, next) => {
       }
 
       const interventionLevel = Number.parseInt(
-        dbRow?.InterventionLevelNeeded || dbRow?.Study_Intervention_Level || '1',
+        dbRow?.InterventionLevelNeeded || dbRow?.C1_Intervention_Level || '1',
         10
       ) || 1;
 
@@ -657,7 +865,7 @@ const createApiHandler = () => async (req, res, next) => {
           role: dbRow.User_Role || 'Customer',
           age: dbRow.User_Age || '',
           gender: dbRow.User_Gender || '',
-          participantId: dbRow?.Study_Participant_ID || '',
+          participantId: dbRow?.C1_Participant_ID || '',
           interventionLevel,
           isMember: String(dbRow.User_isMember || 'True') === 'True',
           joinedDate: new Date().toISOString(),
@@ -687,7 +895,7 @@ const createApiHandler = () => async (req, res, next) => {
 
       await updateDatabaseRowByKey(key, {
         ExtraProductAdded: 'True',
-        Study_T2_Extra_Product_Added: 'True',
+        C1_T2_Extra_Product_Added: 'True',
       });
       sendJson(res, 200, { success: true, key, ExtraProductAdded: 'True' });
       return;
@@ -702,7 +910,7 @@ const createApiHandler = () => async (req, res, next) => {
 
       const didUpdate = await updateDatabaseRowByKey(key, { [column]: String(value ?? '') });
       if (!didUpdate) {
-        sendJson(res, 404, { error: `User "${key}" not found in database.csv` });
+        sendJson(res, 404, { error: `User "${key}" not found in UnifiedDatabase.csv` });
         return;
       }
 
@@ -718,20 +926,6 @@ const createApiHandler = () => async (req, res, next) => {
       }
       const memberValue = isMember ? 'True' : 'False';
 
-      const usersCsv = await fs.readFile(USER_CSV_PATH, 'utf8');
-      const userLines = usersCsv.split(/\r?\n/).filter((line) => line.length > 0);
-      const userHeader = parseCsvLine(userLines[0]);
-      const userRows = userLines.slice(1).map((line) => parseCsvLine(line));
-      const userKeyIdx = userHeader.indexOf('Key');
-      const userIsMemberIdx = userHeader.indexOf('isMember');
-      const nextUserRows = userRows.map((row) => {
-        if (String(row[userKeyIdx]) === String(key)) {
-          row[userIsMemberIdx] = memberValue;
-        }
-        return row;
-      });
-      await writeCsvRows(USER_CSV_PATH, userHeader, nextUserRows);
-
       await updateDatabaseRowByKey(key, { User_isMember: memberValue });
       sendJson(res, 200, { success: true, key, isMember: memberValue });
       return;
@@ -745,8 +939,12 @@ const createApiHandler = () => async (req, res, next) => {
         return;
       }
 
-      const userCsvContent = await fs.readFile(USER_CSV_PATH, 'utf8');
-      const existingKeys = parseNumericKeys(userCsvContent);
+      // Derive next key from the unified database (max existing User_Key + 1)
+      const { headers, rows } = await readDatabase();
+      const keyIdx = headers.indexOf('User_Key');
+      const existingKeys = rows
+        .map((r) => Number.parseInt(r[keyIdx] ?? '', 10))
+        .filter((n) => Number.isInteger(n));
       const nextKey = existingKeys.length === 0 ? 0 : Math.max(...existingKeys) + 1;
       const interventionLevel = assignInterventionLevel(nextKey);
 
@@ -762,14 +960,8 @@ const createApiHandler = () => async (req, res, next) => {
         interventionLevel,
       };
 
-      const userRow = USER_HEADERS.map((header) => csvEscape(userRecord[header])).join(',');
-      await fs.appendFile(USER_CSV_PATH, `${userRow}\n`, 'utf8');
-
-      const { headers, rows } = await readDatabase();
       const dbRow = buildDbRowFromUserRecord(headers, userRecord);
-      await writeCsvRows(DATABASE_CSV_PATH, headers, [...rows, dbRow]);
-
-      await syncUsersToDatabase();
+      await writeCsvRows(DATABASE_PATH, headers, [...rows, dbRow]);
       sendJson(res, 200, {
         success: true,
         key: nextKey,

@@ -16,6 +16,7 @@ const ProductCard = ({ product }) => {
     addSignal,
     canShowIntervention,
     checkAddWithoutRead,
+    wasProductViewed,
   } = useIntervention();
   const navigate = useNavigate();
   const [showAdded, setShowAdded] = useState(false);
@@ -46,8 +47,15 @@ const ProductCard = ({ product }) => {
   const handleAddToCart = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    // Behavioural check: did the user read the product detail before adding?
-    if (product.category === 'Laptops') checkAddWithoutRead('T1', product.id);
+    if (product.category === 'Laptops') {
+      const readDetail = wasProductViewed(product.id);
+      checkAddWithoutRead('T1', product.id);
+      logEvent('T1', 'add_to_cart', readDetail ? 'resistant' : 'manipulative', `product-${product.id}`, {
+        dpRating: product.darkPatternRating,
+        readDetailFirst: readDetail,
+        product_id: product.id,
+      });
+    }
     addToCart(product);
     setShowAdded(true);
     setTimeout(() => setShowAdded(false), 2000);
@@ -78,7 +86,15 @@ const ProductCard = ({ product }) => {
     if (isPremiumProduct) addSignal('click_attempt', null, 'T1');
 
     // Behavioural check: did the user read the product detail before buying?
-    if (product.category === 'Laptops') checkAddWithoutRead('T1', product.id);
+    if (product.category === 'Laptops') {
+      const readDetail = wasProductViewed(product.id);
+      checkAddWithoutRead('T1', product.id);
+      logEvent('T1', 'add_to_cart', readDetail ? 'resistant' : 'manipulative', `product-${product.id}`, {
+        dpRating: product.darkPatternRating,
+        readDetailFirst: readDetail,
+        product_id: product.id,
+      });
+    }
 
     // Check interventions (though T1 mainly uses static/personalized)
     if (!checkIntervention('T1', 'click', () => { })) return;
