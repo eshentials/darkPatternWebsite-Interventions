@@ -128,7 +128,7 @@ const Subscription = () => {
           </div>
           
           <div data-intervention-slot="post-decision">
-            {canShowIntervention('T3', 'static') && task3StaticText && (
+            {canShowIntervention('T3', 'static') && task3StaticText && !canShowIntervention('T3', 'highlight') && (
               <StaticIntervention taskId="T3" text={task3StaticText} />
             )}
             {/* Personalized nudge: accepted too quickly or cognitive load low */}

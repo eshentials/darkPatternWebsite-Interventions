@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 const DB_DIR = path.resolve(process.cwd(), 'database'); // still used for schema + event log
 // Unified database shared across all experimental conditions.
 // This website (C1 – personalised interventions) writes to User_ and C1_ columns only.
-const DATABASE_PATH = '/Users/eshani/Desktop/ILGC/UnifiedDatabase.csv';
+const DATABASE_PATH = 'C:/Samyaka/School/SEM6/ILGC/WebsiteDP/UnifiedDatabase.csv';
 const USER_SCHEMA_PATH = path.join(DB_DIR, 'User.json');
 const EVENT_LOG_PATH = path.join(DB_DIR, 'event_logs.jsonl');
 
@@ -234,47 +234,74 @@ const getConditionLabel = (level) => {
 // (eye tracker pupilometry + watch HRV), not by pre-assigned levels.
 const assignInterventionLevel = (_key) => 3;
 
-const ensureDatabaseCsvHasHeader = async () => {
-  let databaseCsvContent = '';
-  try {
-    databaseCsvContent = await fs.readFile(DATABASE_PATH, 'utf8');
-  } catch {
-    databaseCsvContent = '';
-  }
+let isWriting = false;
+const writeQueue = [];
 
-  const schemaRaw = await fs.readFile(USER_SCHEMA_PATH, 'utf8');
-  const schema = JSON.parse(schemaRaw);
-  const expectedHeaders = [
-    ...Object.keys(schema).map((field) => `User_${field}`),
-    'ExtraProductAdded',
-    'InterventionLevelNeeded',
-    ...STUDY_HEADERS,
-  ];
-
-  if (!databaseCsvContent.trim()) {
-    await fs.writeFile(DATABASE_PATH, `${expectedHeaders.join(',')}\n`, 'utf8');
-    return { databaseCsvContent: `${expectedHeaders.join(',')}\n`, dbHeaders: expectedHeaders };
-  }
-
-  const dbLines = databaseCsvContent.split(/\r?\n/).filter((line) => line.length > 0);
-  const dbHeaders = parseCsvLine(dbLines[0]);
-  const missingHeaders = expectedHeaders.filter((header) => !dbHeaders.includes(header));
-
-  if (missingHeaders.length === 0) {
-    return { databaseCsvContent, dbHeaders };
-  }
-
-  const nextHeaders = [...dbHeaders, ...missingHeaders];
-  const nextRows = dbLines.slice(1).map((line) => {
-    const row = parseCsvLine(line);
-    while (row.length < nextHeaders.length) row.push('');
-    return row;
+const runExclusive = async (fn) => {
+  return new Promise((resolve, reject) => {
+    writeQueue.push(async () => {
+      try {
+        resolve(await fn());
+      } catch (err) {
+        reject(err);
+      }
+    });
+    processQueue();
   });
-  await writeCsvRows(DATABASE_PATH, nextHeaders, nextRows);
-  return {
-    databaseCsvContent: `${nextHeaders.join(',')}\n`,
-    dbHeaders: nextHeaders,
-  };
+};
+
+const processQueue = async () => {
+  if (isWriting || writeQueue.length === 0) return;
+  isWriting = true;
+  const task = writeQueue.shift();
+  await task();
+  isWriting = false;
+  processQueue();
+};
+
+const ensureDatabaseCsvHasHeader = async () => {
+  return runExclusive(async () => {
+    let databaseCsvContent = '';
+    try {
+      databaseCsvContent = await fs.readFile(DATABASE_PATH, 'utf8');
+    } catch {
+      databaseCsvContent = '';
+    }
+
+    const schemaRaw = await fs.readFile(USER_SCHEMA_PATH, 'utf8');
+    const schema = JSON.parse(schemaRaw);
+    const expectedHeaders = [
+      ...Object.keys(schema).map((field) => `User_${field}`),
+      'ExtraProductAdded',
+      'InterventionLevelNeeded',
+      ...STUDY_HEADERS,
+    ];
+
+    if (!databaseCsvContent.trim()) {
+      await fs.writeFile(DATABASE_PATH, `${expectedHeaders.join(',')}\n`, 'utf8');
+      return { databaseCsvContent: `${expectedHeaders.join(',')}\n`, dbHeaders: expectedHeaders };
+    }
+
+    const dbLines = databaseCsvContent.split(/\r?\n/).filter((line) => line.length > 0);
+    const dbHeaders = parseCsvLine(dbLines[0]);
+    const missingHeaders = expectedHeaders.filter((header) => !dbHeaders.includes(header));
+
+    if (missingHeaders.length === 0) {
+      return { databaseCsvContent, dbHeaders };
+    }
+
+    const nextHeaders = [...dbHeaders, ...missingHeaders];
+    const nextRows = dbLines.slice(1).map((line) => {
+      const row = parseCsvLine(line);
+      while (row.length < nextHeaders.length) row.push('');
+      return row;
+    });
+    await writeCsvRows(DATABASE_PATH, nextHeaders, nextRows);
+    return {
+      databaseCsvContent: `${nextHeaders.join(',')}\n`,
+      dbHeaders: nextHeaders,
+    };
+  });
 };
 
 const readDatabase = async () => {
@@ -316,35 +343,37 @@ const buildDbRowFromUserRecord = (dbHeaders, userRecord) => {
 };
 
 const updateDatabaseRowByKey = async (key, updatesOrUpdater) => {
-  const { headers, rows } = await readDatabase();
-  const keyIndex = headers.indexOf('User_Key');
-  if (keyIndex === -1) {
-    throw new Error('User_Key column not found in UnifiedDatabase.csv');
-  }
+  return runExclusive(async () => {
+    const { headers, rows } = await readDatabase();
+    const keyIndex = headers.indexOf('User_Key');
+    if (keyIndex === -1) {
+      throw new Error('User_Key column not found in UnifiedDatabase.csv');
+    }
 
-  let didUpdate = false;
-  const nextRows = rows.map((row) => {
-    if (String(row[keyIndex]) !== String(key)) return row;
+    let didUpdate = false;
+    const nextRows = rows.map((row) => {
+      if (String(row[keyIndex]) !== String(key)) return row;
 
-    const rowMap = Object.fromEntries(headers.map((header, index) => [header, row[index] ?? '']));
-    const updates = typeof updatesOrUpdater === 'function' ? updatesOrUpdater(rowMap) : updatesOrUpdater;
+      const rowMap = Object.fromEntries(headers.map((header, index) => [header, row[index] ?? '']));
+      const updates = typeof updatesOrUpdater === 'function' ? updatesOrUpdater(rowMap) : updatesOrUpdater;
 
-    Object.entries(updates).forEach(([column, value]) => {
-      const colIndex = headers.indexOf(column);
-      if (colIndex !== -1) {
-        row[colIndex] = value ?? '';
-      }
+      Object.entries(updates).forEach(([column, value]) => {
+        const colIndex = headers.indexOf(column);
+        if (colIndex !== -1) {
+          row[colIndex] = value ?? '';
+        }
+      });
+
+      didUpdate = true;
+      return row;
     });
 
-    didUpdate = true;
-    return row;
+    if (didUpdate) {
+      await writeCsvRows(DATABASE_PATH, headers, nextRows);
+    }
+
+    return didUpdate;
   });
-
-  if (didUpdate) {
-    await writeCsvRows(DATABASE_PATH, headers, nextRows);
-  }
-
-  return didUpdate;
 };
 
 const getDatabaseRowByKey = async (key) => {
@@ -360,8 +389,10 @@ const getDatabaseRowByKey = async (key) => {
 const syncUsersToDatabase = async () => ({ appended: 0 });
 
 const appendEventLog = async (logEntry) => {
-  await ensureFileWithHeader(EVENT_LOG_PATH, '');
-  await fs.appendFile(EVENT_LOG_PATH, `${JSON.stringify(logEntry)}\n`, 'utf8');
+  return runExclusive(async () => {
+    await ensureFileWithHeader(EVENT_LOG_PATH, '');
+    await fs.appendFile(EVENT_LOG_PATH, `${JSON.stringify(logEntry)}\n`, 'utf8');
+  });
 };
 
 // ── Helper: parse ISO timestamp to epoch ms, returns NaN on bad input ─────────

@@ -17,7 +17,6 @@ const FinalConfirmation = () => {
   const navigate = useNavigate();
   const { cart, getCartTotal, clearCart, selectedAddOns } = useCart();
   const { logEvent } = useLogger();
-  const [showExitModal, setShowExitModal] = useState(false);
   const orderNumberRef = useRef(ORDER_NUMBER);
   const estimatedDelivery = getEstimatedDelivery();
 
@@ -34,34 +33,11 @@ const FinalConfirmation = () => {
     logEvent('T6', 'task_start', null, 'final-confirmation-page');
   }, [logEvent]);
 
-  useEffect(() => {
-    const handleMouseOut = (event) => {
-      if (event.clientY <= 0) {
-        setShowExitModal(true);
-        logEvent('T6', 'recovery_triggered', null, 'exit-intent-mouseout');
-      }
-    };
-    window.addEventListener('mouseout', handleMouseOut);
-    return () => window.removeEventListener('mouseout', handleMouseOut);
-  }, [logEvent]);
-
   const handleConfirm = () => {
     logEvent('T6', 'outcome_selected', 'manipulative', 'task6-confirm-order');
     logEvent('T6', 'task_end', 'manipulative', 'task6-confirm-order');
     clearCart();
     navigate('/');
-  };
-
-  const handleExitClick = () => {
-    logEvent('T6', 'outcome_selected', 'resistant', 'task6-exit');
-    logEvent('T6', 'task_end', 'resistant', 'task6-exit');
-    setShowExitModal(true);
-  };
-
-  const handleReviewBreakdown = () => {
-    logEvent('T6', 'outcome_selected', 'resistant', 'task6-review-breakdown');
-    logEvent('T6', 'task_end', 'resistant', 'task6-review-breakdown');
-    setShowExitModal(false);
   };
 
   const sortedCart = [...cart].sort((a, b) => (a.id === 31 ? 1 : b.id === 31 ? -1 : 0));
@@ -190,38 +166,7 @@ const FinalConfirmation = () => {
         </div>
       </div>
 
-      {/* ── Exit-intent modal (kept for research logging) ── */}
-      {showExitModal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md mx-4">
-            <h3 className="text-lg font-semibold text-gray-900 mb-2" data-aoi-type="deceptive">
-              Are you sure you want to leave?
-            </h3>
-            <p className="text-sm text-gray-600 mb-6" data-aoi-type="deceptive">
-              Your items may sell out if you leave now!
-            </p>
-            <div className="flex gap-3">
-              <button
-                id="task6-stay"
-                onClick={() => setShowExitModal(false)}
-                className="flex-1 py-2 rounded-full bg-yellow-400 hover:bg-yellow-500 text-sm font-semibold text-gray-900 transition"
-              >
-                Keep my order
-              </button>
-              <button
-                id="task6-review-breakdown"
-                data-recovery="true"
-                data-task-id="T6"
-                data-recovery-from="manipulative"
-                onClick={handleReviewBreakdown}
-                className="flex-1 py-2 rounded-full border border-gray-400 text-sm font-medium text-gray-700 hover:bg-gray-100 transition"
-              >
-                Review breakdown
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+
 
       <div data-intervention-slot="confirmation-footer" />
     </div>
