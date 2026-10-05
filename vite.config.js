@@ -8,7 +8,17 @@ import { spawn } from 'node:child_process';
 const DB_DIR = path.resolve(process.cwd(), 'database'); // still used for schema + event log
 // Unified database shared across all experimental conditions.
 // This website (C1 – personalised interventions) writes to User_ and C1_ columns only.
-const DATABASE_PATH = 'C:/Samyaka/School/SEM6/ILGC/WebsiteDP/UnifiedDatabase.csv';
+// Shared across the three study sites. Set UNIFIED_DB_PATH to override; by
+// default it is the UnifiedDatabase.csv next to the three repo folders.
+const DATABASE_PATH = process.env.UNIFIED_DB_PATH
+  ?? path.resolve(process.cwd(), '..', 'UnifiedDatabase.csv');
+
+// Study design files (see study/README.md)
+const STUDY_DIR = path.resolve(process.cwd(), 'study');
+const RANDOMIZATION_PATH = path.join(STUDY_DIR, 'randomization.csv');
+const RANDOMIZATION_PILOT_PATH = path.join(STUDY_DIR, 'randomization_pilot.csv');
+const SESSIONS_DIR = path.join(STUDY_DIR, 'sessions');
+const STUDY_PORT = 5182; // Phase 2 site; the session runner links here
 const USER_SCHEMA_PATH = path.join(DB_DIR, 'User.json');
 const EVENT_LOG_PATH = path.join(DB_DIR, 'event_logs.jsonl');
 
@@ -19,6 +29,10 @@ const EYE_DIR = path.resolve(process.cwd(), 'eyetracker');
 const EYE_SCRIPT = path.join(EYE_DIR, 'eyetracker.py');
 const EYE_DATA_FILE = path.join(EYE_DIR, 'eye_data.json');
 const EYE_BASELINE_FILE = path.join(EYE_DIR, 'eye_baseline.json');
+// Written by the session runner when it owns the eye-tracker process for the
+// whole session. While it exists (and its pid is alive) this server must not
+// spawn a second eyetracker.py.
+const EYE_SESSION_LOCK = path.join(EYE_DIR, 'session.lock');
 
 const USER_HEADERS = ['Key', 'Password', 'Age', 'Gender', 'Role', 'Pupil Baseline', 'isMember'];
 const USER_INPUT_FIELDS = USER_HEADERS.filter((header) => header !== 'Key' && header !== 'isMember');
@@ -704,7 +718,54 @@ const updateEyeDatabaseRow = async (key, eyeData) => {
   }
 };
 
+const isRunnerOwningEyeTracker = () => {
+  try {
+    const lock = JSON.parse(fsSync.readFileSync(EYE_SESSION_LOCK, 'utf8'));
+    process.kill(lock.pid, 0); // throws if the process is gone
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Arm for a participant from the pre-generated block-randomized list. */
+const lookupStudyArm = async (participantId) => {
+  // Main list first, then the pilot list (PILOT01…); either may be absent.
+  for (const listPath of [RANDOMIZATION_PATH, RANDOMIZATION_PILOT_PATH]) {
+    let raw;
+    try {
+      raw = await fs.readFile(listPath, 'utf8');
+    } catch {
+      continue;
+    }
+    const [headerLine, ...lines] = raw.trim().split(/\r?\n/);
+    const headers = headerLine.split(',').map((h) => h.trim());
+    const pidIdx = headers.indexOf('participant_id');
+    const armIdx = headers.indexOf('arm');
+    for (const line of lines) {
+      const cells = line.split(',').map((c) => c.trim());
+      if (cells[pidIdx] === participantId) return cells[armIdx];
+    }
+  }
+  return null;
+};
+
+const readLoadReference = async (participantId) => {
+  try {
+    const safeId = participantId.replace(/[^A-Za-z0-9_-]/g, '');
+    const raw = await fs.readFile(path.join(SESSIONS_DIR, safeId, 'load_reference.json'), 'utf8');
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
 const spawnEyeProcess = (userKey) => {
+  if (isRunnerOwningEyeTracker()) {
+    console.log('[Eye] Session runner owns the eye tracker; not spawning another.');
+    eyeUserKey = userKey;
+    return false;
+  }
   if (eyeProcess) {
     console.log('[Eye] Process already running, killing first...');
     try { eyeProcess.kill(); } catch {}
@@ -721,7 +782,7 @@ const spawnEyeProcess = (userKey) => {
   ];
 
   console.log(`[Eye] Spawning: python ${args.join(' ')}`);
-  eyeProcess = spawn('python', args, {
+  eyeProcess = spawn(process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3'), args, {
     cwd: process.cwd(),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -814,6 +875,7 @@ const createApiHandler = () => async (req, res, next) => {
     '/api/update-db-field',
     '/api/log-event',
     '/api/get-study-config',
+    '/api/study/config',
     '/api/eye/start',
     '/api/eye/status',
     '/api/eye/stop',
@@ -907,9 +969,13 @@ const createApiHandler = () => async (req, res, next) => {
 
     if (req.url === '/api/log-event') {
       const payload = await parseRequestBody(req);
+      payload.server_epoch_ms = Date.now();
       await appendEventLog(payload);
 
-      if (payload?.user_key !== undefined && payload?.user_key !== null) {
+      // High-frequency instrumentation events go to the event log only; the
+      // per-user CSV row is rewritten on every update, so skip it for these.
+      const LOG_ONLY_EVENTS = new Set(['aoi_snapshot', 'dp_exposed', 'load_window']);
+      if (payload?.user_key !== undefined && payload?.user_key !== null && !LOG_ONLY_EVENTS.has(payload.event_type)) {
         await updateDatabaseRowByKey(payload.user_key, (row) => deriveStudyUpdatesFromLog(row, payload));
       }
 
@@ -1003,11 +1069,40 @@ const createApiHandler = () => async (req, res, next) => {
       });
       return;
     }
+    if (req.url === '/api/study/config') {
+      const { participantId } = await parseRequestBody(req);
+      if (!participantId) {
+        sendJson(res, 400, { success: false, error: 'participantId is required' });
+        return;
+      }
+      let arm = null;
+      try {
+        arm = await lookupStudyArm(String(participantId));
+      } catch (err) {
+        sendJson(res, 500, { success: false, error: `Cannot read the randomization list: ${err.message}` });
+        return;
+      }
+      if (!arm) {
+        sendJson(res, 404, { success: false, error: `${participantId} is not in the randomization list` });
+        return;
+      }
+      sendJson(res, 200, {
+        success: true,
+        participantId,
+        arm,
+        loadReference: await readLoadReference(String(participantId)),
+      });
+      return;
+    }
+
     // ── Eye tracker API routes ─────────────────────────────────────────────
     if (req.url === '/api/eye/start') {
       const { key } = await parseRequestBody(req);
-      spawnEyeProcess(key ?? null);
-      sendJson(res, 200, { success: true, message: 'Eye tracker process started' });
+      const spawned = spawnEyeProcess(key ?? null);
+      sendJson(res, 200, {
+        success: true,
+        message: spawned ? 'Eye tracker process started' : 'Eye tracker already owned by the session runner',
+      });
       return;
     }
 
@@ -1019,7 +1114,7 @@ const createApiHandler = () => async (req, res, next) => {
 
       sendJson(res, 200, {
         success: true,
-        running: eyeProcess !== null,
+        running: eyeProcess !== null || isRunnerOwningEyeTracker(),
         ...eyeLastStatus,
         baseline_metrics: baseline?.baseline_metrics ?? null,
         latest_entry: latestEntry,
@@ -1074,5 +1169,7 @@ const createUserApiPlugin = () => ({
 
 export default defineConfig({
   plugins: [react(), createUserApiPlugin()],
+  server: { port: STUDY_PORT, strictPort: true },
+  preview: { port: STUDY_PORT, strictPort: true },
 });
 

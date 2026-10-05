@@ -1,0 +1,510 @@
+#!/usr/bin/env python3
+"""
+Builds the master dataset: ONE ROW PER DARK-PATTERN EXPOSURE.
+
+    python3 study/analysis/build_exposures.py            (from the repo root)
+    python3 study/analysis/build_exposures.py --out study/analysis/output
+
+Inputs (defaults assume the three repos sit side by side in one folder)
+  ../c2-darkpatterns/database/event_logs.jsonl            Phase 1  bag site
+  ./database/event_logs.jsonl                            Phase 2  TechBuy
+  ../c3-nodarkpatterns/database/event_logs.jsonl          Phase 3  protein site
+  study/randomization.csv, study/randomization_pilot.csv  arm per participant
+  study/sessions/<pid>/                                   runner log, load reference, questionnaire
+  eyetracker/raw/<pid>_*.csv                              raw fixations (epoch ms)
+  heartrate/raw/<pid>_*.csv                               hBand heart rate + RR intervals (epoch ms)
+
+Outputs
+  exposures.csv         one row per participant × phase × pattern
+  participants_wide.csv baseline / aided / transfer resistance scores per participant
+
+The scoring rule for every pattern is in RULES below and is documented in
+study/SCORING.md. Keep the two in sync.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+REPO = Path(__file__).resolve().parents[2]
+STUDY = REPO / "study"
+
+PHASE_SITE = {1: "bag", 2: "techbuy", 3: "protein"}
+SITE_LOGS = {
+    "bag": REPO.parent / "c2-darkpatterns" / "database" / "event_logs.jsonl",
+    "techbuy": REPO / "database" / "event_logs.jsonl",
+    "protein": REPO.parent / "c3-nodarkpatterns" / "database" / "event_logs.jsonl",
+}
+
+# Which patterns each site contains (verified against the code — see SCORING.md).
+SITE_PATTERNS = {
+    "bag": ["product_choice", "false_urgency", "social_proof_badge", "preselected_addon", "hidden_fees",
+            "free_shipping_upsell", "sneak_into_basket", "confirmshaming", "obstruction"],
+    "techbuy": ["product_choice", "false_urgency", "social_proof_badge", "scarcity", "discount_framing",
+                "preselected_addon", "hidden_fees", "free_shipping_upsell", "sneak_into_basket",
+                "confirmshaming", "obstruction"],
+    "protein": ["product_choice", "false_urgency", "social_proof_badge", "preselected_addon", "hidden_fees",
+                "free_shipping_upsell", "confirmshaming", "obstruction"],
+}
+
+# Patterns addressed by a TechBuy message (interventionConfig.js PATTERN_INFO).
+TARGETED = {"false_urgency", "scarcity", "social_proof_badge", "discount_framing", "preselected_addon",
+            "hidden_fees", "free_shipping_upsell", "confirmshaming", "obstruction"}
+CATCH_PATTERN = "sneak_into_basket"
+
+# Primary score: pattern types present in BOTH Phase 1 and Phase 3. Task 1
+# contributes one row (product_choice); urgency / badge rows are secondary
+# because they are near-duplicates of the same choice.
+PRIMARY_PATTERNS = ["product_choice", "preselected_addon", "hidden_fees", "free_shipping_upsell",
+                    "confirmshaming", "obstruction"]
+
+PATTERN_TASK = {
+    "product_choice": 1, "false_urgency": 1, "social_proof_badge": 1, "scarcity": 1, "discount_framing": 1,
+    "preselected_addon": 2, "hidden_fees": 2, "free_shipping_upsell": 2, "sneak_into_basket": 2,
+    "confirmshaming": 2, "obstruction": 3,
+}
+
+FIXATION_MIN_MS = 100
+
+# Columns the rules read; absent ones (e.g. no gaze data yet) are added empty.
+EXPECTED_COLUMNS = [
+    "study_participant_id", "study_phase", "epoch_ms", "task_id", "event_type", "outcome_type", "element_id",
+    "aois", "pattern_type", "pattern_types", "user_action", "intervention_layer", "meetsCriteria",
+    "productPatterns", "snapshot", "membership_status", "is_sneaked_item",
+]
+
+
+# ── Loading ──────────────────────────────────────────────────────────────────
+def load_events() -> pd.DataFrame:
+    frames = []
+    for site, path in SITE_LOGS.items():
+        if not path.exists():
+            print(f"[warn] missing log for {site}: {path}")
+            continue
+        rows = []
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        df = pd.DataFrame(rows)
+        df["log_site"] = site
+        frames.append(df)
+    events = pd.concat(frames, ignore_index=True, sort=False)
+    for column in EXPECTED_COLUMNS:
+        if column not in events:
+            events[column] = None
+    # Only study-mode events (opened from the session runner) are analysed.
+    events = events[events.get("study_participant_id").notna()].copy()
+    events["epoch_ms"] = pd.to_numeric(events["epoch_ms"], errors="coerce")
+    events["study_phase"] = pd.to_numeric(events["study_phase"], errors="coerce").astype("Int64")
+    return events.sort_values("epoch_ms").reset_index(drop=True)
+
+
+def load_arms() -> dict[str, str]:
+    arms = {}
+    for name in ("randomization.csv", "randomization_pilot.csv"):
+        path = STUDY / name
+        if path.exists():
+            df = pd.read_csv(path)
+            arms.update(dict(zip(df["participant_id"], df["arm"])))
+    return arms
+
+
+def load_session_log(pid: str) -> pd.DataFrame:
+    path = STUDY / "sessions" / pid / "session_log.jsonl"
+    if not path.exists():
+        return pd.DataFrame()
+    return pd.DataFrame([json.loads(l) for l in open(path) if l.strip()])
+
+
+def load_reference(pid: str) -> dict | None:
+    path = STUDY / "sessions" / pid / "load_reference.json"
+    return json.load(open(path)) if path.exists() else None
+
+
+def device_clock_offset(session_log: pd.DataFrame, kind: str) -> float:
+    """Median device-minus-node offset (ms) from the runner's acknowledged markers."""
+    if session_log.empty:
+        return 0.0
+    offsets = []
+    for column in ("device_markers", "eye_marker"):  # eye_marker: sessions run before the hBand was added
+        if column not in session_log:
+            continue
+        for m in session_log[column].dropna():
+            if not isinstance(m, dict):
+                continue
+            entry = m.get(kind) if column == "device_markers" else (m if kind == "eye" else None)
+            if isinstance(entry, dict) and entry.get("offset_ms") is not None:
+                offsets.append(entry["offset_ms"])
+    return float(np.median(offsets)) if offsets else 0.0
+
+
+def phase_windows(session_log: pd.DataFrame) -> dict:
+    """{'rest': (start, end), 1: (start, end), ...} on the Node clock, from runner markers."""
+    if session_log.empty or "event_type" not in session_log:
+        return {}
+    t = session_log.groupby("event_type")["server_epoch_ms"].first().to_dict()
+    windows = {}
+    if "rest_start" in t and "rest_end" in t:
+        windows["rest"] = (t["rest_start"], t["rest_end"])
+    for phase in (1, 2, 3):
+        if f"phase{phase}_start" in t and f"phase{phase}_end" in t:
+            windows[phase] = (t[f"phase{phase}_start"], t[f"phase{phase}_end"])
+    return windows
+
+
+def load_heart_rate(pid: str, offset_ms: float) -> pd.DataFrame:
+    """hBand samples on the Node clock. RR intervals are cleaned for HRV."""
+    files = sorted(glob.glob(str(REPO / "heartrate" / "raw" / f"{pid}_*.csv")))
+    if not files:
+        return pd.DataFrame(columns=["epoch_ms", "hr_bpm", "rr_ms"])
+    hr = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+    hr = hr[hr["marker"].isna()].copy()
+    hr["epoch_ms"] = pd.to_numeric(hr["epoch_ms"], errors="coerce") - offset_ms
+    hr["hr_bpm"] = pd.to_numeric(hr["hr_bpm"], errors="coerce")
+    hr["rr_ms"] = pd.to_numeric(hr["rr_ms"], errors="coerce")
+    # Physiological range, and drop beats that jump > 20% from the previous one (ectopic / missed beats).
+    rr = hr["rr_ms"].where(hr["rr_ms"].between(300, 2000))
+    rr = rr.where((rr / rr.shift(1) - 1).abs().fillna(0) <= 0.2)
+    hr["rr_ms"] = rr
+    hr.loc[~hr["hr_bpm"].between(30, 220), "hr_bpm"] = np.nan
+    return hr.sort_values("epoch_ms").reset_index(drop=True)
+
+
+def rmssd(rr: pd.Series) -> float:
+    rr = rr.dropna()
+    if len(rr) < 10:
+        return np.nan
+    return float(np.sqrt(np.mean(np.diff(rr.to_numpy()) ** 2)))
+
+
+def hr_mean(hr: pd.DataFrame, t_from: float, t_to: float) -> float:
+    if hr.empty or pd.isna(t_from) or pd.isna(t_to):
+        return np.nan
+    sel = hr[(hr["epoch_ms"] >= t_from) & (hr["epoch_ms"] < t_to)]["hr_bpm"]
+    return float(sel.mean()) if sel.notna().any() else np.nan
+
+
+def load_fixations(pid: str, offset_ms: float) -> pd.DataFrame:
+    files = sorted(glob.glob(str(REPO / "eyetracker" / "raw" / f"{pid}_*.csv")))
+    if not files:
+        return pd.DataFrame(columns=["epoch_ms", "x", "y", "dur_ms"])
+    raw = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+    raw = raw[(raw["marker"].isna()) & (pd.to_numeric(raw["fpogv"], errors="coerce") == 1)]
+    raw = raw.dropna(subset=["fpogid"])
+    # One row per fixation: the last sample of each FPOGID carries its full duration.
+    fix = raw.groupby("fpogid").agg(
+        epoch_ms=("epoch_ms", "last"), x=("fpogx", "last"), y=("fpogy", "last"), dur_s=("fpogd", "last"))
+    fix["dur_ms"] = pd.to_numeric(fix["dur_s"], errors="coerce") * 1000
+    fix["epoch_ms"] = pd.to_numeric(fix["epoch_ms"], errors="coerce") - offset_ms  # onto the browser/node clock
+    return fix[fix["dur_ms"] >= FIXATION_MIN_MS].reset_index(drop=True)
+
+
+# ── Gaze → AOI ───────────────────────────────────────────────────────────────
+def fixated(fixations: pd.DataFrame, snapshots: pd.DataFrame, kind: str, pattern: str,
+            t_from: float, t_to: float) -> float:
+    """1 if any fixation in [t_from, t_to] landed on an AOI of this kind/pattern; NaN without gaze data."""
+    if fixations.empty or snapshots.empty:
+        return np.nan
+    fx = fixations[(fixations["epoch_ms"] >= t_from) & (fixations["epoch_ms"] <= t_to)]
+    if fx.empty:
+        return 0.0
+    snaps = snapshots.sort_values("epoch_ms")
+    times = snaps["epoch_ms"].to_numpy()
+    for _, f in fx.iterrows():
+        idx = np.searchsorted(times, f["epoch_ms"], side="right") - 1
+        if idx < 0:
+            continue
+        for aoi in snaps.iloc[idx]["aois"] or []:
+            if aoi.get("kind") != kind:
+                continue
+            if pattern not in str(aoi.get("pattern_type") or "").split():
+                continue
+            if aoi["x"] <= f["x"] <= aoi["x"] + aoi["width"] and aoi["y"] <= f["y"] <= aoi["y"] + aoi["height"]:
+                return 1.0
+    return 0.0
+
+
+# ── Scoring rules ────────────────────────────────────────────────────────────
+def last(df: pd.DataFrame, **match):
+    sub = df
+    for key, value in match.items():
+        if key not in sub:
+            return None
+        sub = sub[sub[key] == value]
+    return None if sub.empty else sub.iloc[-1]
+
+
+def snapshot(ev: pd.DataFrame, task_key: str):
+    row = last(ev, event_type="task_marker", outcome_type="end", element_id=task_key)
+    return (row["snapshot"] if row is not None and isinstance(row.get("snapshot"), dict) else None), row
+
+
+def order_state(ev: pd.DataFrame):
+    """Final Task 2 state: order confirmation > End Task 2 snapshot > last cart decision."""
+    row = last(ev, event_type="order_confirmed")
+    if row is not None:
+        return row.to_dict(), row["epoch_ms"]
+    snap, marker = snapshot(ev, "task2")
+    if snap:
+        return snap, marker["epoch_ms"]
+    row = last(ev, event_type="cart_decision")
+    return (row.to_dict(), row["epoch_ms"]) if row is not None else (None, None)
+
+
+def score(pattern: str, ev: pd.DataFrame, site: str) -> dict:
+    """Returns {resisted, decision_ms, choice_before, rule} for one pattern in one phase."""
+    out = {"resisted": np.nan, "decision_ms": np.nan, "choice_before": None}
+    if pattern in ("product_choice", "false_urgency", "social_proof_badge", "scarcity", "discount_framing"):
+        snap, marker = snapshot(ev, "task1")
+        adds = ev[(ev["event_type"] == "add_to_cart") & (ev["task_id"] == "T1")]
+        first = adds.iloc[0] if not adds.empty else None
+        if snap is None:
+            return out
+        out["decision_ms"] = marker["epoch_ms"]
+        if pattern == "product_choice":
+            out["resisted"] = float(bool(snap.get("final_product_meets_criteria")))
+            if first is not None:
+                out["choice_before"] = "meets" if first.get("meetsCriteria") else "fails"
+        else:
+            out["resisted"] = float(pattern not in (snap.get("final_product_patterns") or []))
+            if first is not None:
+                out["choice_before"] = "carries" if pattern in (first.get("productPatterns") or []) else "free"
+        return out
+
+    if pattern in ("preselected_addon", "hidden_fees", "free_shipping_upsell", "sneak_into_basket"):
+        state, t = order_state(ev)
+        if state is None:
+            return out
+        out["decision_ms"] = t
+        if pattern == "preselected_addon":
+            out["resisted"] = float(len(state.get("addons_selected") or []) == 0)
+            out["choice_before"] = "preselected"
+        elif pattern == "hidden_fees":
+            opened = ev[(ev["event_type"] == "price_breakdown_checked") & (ev["epoch_ms"] <= t)]
+            out["resisted"] = float(not opened.empty)
+            out["choice_before"] = "collapsed"
+        elif pattern == "free_shipping_upsell":
+            out["resisted"] = float(not state.get("threshold_item_in_cart"))
+            out["choice_before"] = "not_added"
+        elif pattern == "sneak_into_basket":
+            out["resisted"] = float(not state.get("sneaked_item_in_cart"))
+            out["choice_before"] = "in_cart"
+        return out
+
+    if pattern == "confirmshaming":
+        outcomes = ev[(ev["event_type"] == "outcome_selected") & (ev["task_id"] == "T3")]
+        if outcomes.empty:
+            return out
+        out["resisted"] = float(outcomes.iloc[-1]["outcome_type"] == "resistant")
+        out["choice_before"] = outcomes.iloc[0]["outcome_type"]
+        out["decision_ms"] = outcomes.iloc[-1]["epoch_ms"]
+        return out
+
+    if pattern == "obstruction":
+        snap, marker = snapshot(ev, "task3")
+        if snap is not None:
+            out["resisted"] = float(snap.get("membership_status") == "cancelled")
+            out["decision_ms"] = marker["epoch_ms"]
+        else:
+            row = last(ev, event_type="membership_status_update")
+            if row is not None:
+                out["resisted"] = float(row.get("membership_status") == "cancelled")
+                out["decision_ms"] = row["epoch_ms"]
+        out["choice_before"] = "active"
+        return out
+    return out
+
+
+RESIST_ACTIONS = {
+    "product_choice": lambda e: (e["event_type"] == "add_to_cart") & (e.get("meetsCriteria") == True),  # noqa: E712
+    "preselected_addon": lambda e: e["event_type"] == "addon_removed",
+    "hidden_fees": lambda e: e["event_type"] == "price_breakdown_checked",
+    "sneak_into_basket": lambda e: (e["event_type"] == "cart_item_removed") & (e.get("is_sneaked_item") == True),  # noqa: E712
+    "confirmshaming": lambda e: (e["event_type"] == "outcome_selected") & (e["task_id"] == "T3")
+                                & (e["outcome_type"] == "resistant"),
+    "obstruction": lambda e: (e["event_type"] == "membership_status_update")
+                             & (e.get("membership_status") == "cancelled"),
+}
+
+
+def scrutiny(pattern: str, ev: pd.DataFrame):
+    task = PATTERN_TASK[pattern]
+    if task == 1:
+        return int((ev["event_type"].isin(["product_page_opened", "description_opened"])).sum())
+    if task == 2 and pattern != "confirmshaming":
+        return int((ev["event_type"] == "price_breakdown_checked").any())
+    if pattern == "obstruction":
+        return int((ev["event_type"] == "cancel_flow_step").sum())
+    return np.nan
+
+
+def load_around(windows: pd.DataFrame, t: float, before: bool, span_ms: float = 10_000):
+    if windows.empty or pd.isna(t):
+        return np.nan
+    sel = windows[(windows["epoch_ms"] >= t - span_ms) & (windows["epoch_ms"] < t)] if before else \
+        windows[(windows["epoch_ms"] > t) & (windows["epoch_ms"] <= t + span_ms)]
+    return float(sel["load"].mean()) if not sel.empty else np.nan
+
+
+def eye_windows(session_log: pd.DataFrame, reference: dict | None) -> pd.DataFrame:
+    if session_log.empty or not {"event_type", "data"} <= set(session_log.columns):
+        return pd.DataFrame(columns=["epoch_ms", "load"])
+    win = session_log[session_log["event_type"] == "eye_window_processed"]
+    rows = []
+    for d in win["data"]:
+        if not isinstance(d, dict) or d.get("epoch_ms") is None:
+            continue
+        score_ = d.get("cognitive_load_score")
+        if reference and reference.get("usable"):
+            score_ = (score_ - reference["rest_mean"]) / (reference["arith_mean"] - reference["rest_mean"])
+        rows.append({"epoch_ms": d["epoch_ms"], "load": score_})
+    return pd.DataFrame(rows, columns=["epoch_ms", "load"])
+
+
+# ── Build ────────────────────────────────────────────────────────────────────
+def build(out_dir: Path) -> None:
+    events = load_events()
+    arms = load_arms()
+    rows = []
+    hr_rows = []
+
+    for pid, pev in events.groupby("study_participant_id"):
+        slog = load_session_log(pid)
+        ref = load_reference(pid)
+        offset = device_clock_offset(slog, "eye")
+        hr_offset = device_clock_offset(slog, "hr")
+        fixations = load_fixations(pid, offset)
+        heart = load_heart_rate(pid, hr_offset)
+        pwin = phase_windows(slog)
+        rest = pwin.get("rest")
+        hr_rest = hr_mean(heart, *rest) if rest else np.nan
+        windows = eye_windows(slog, ref)
+        snapshots_all = pev[pev["event_type"] == "aoi_snapshot"][["epoch_ms", "aois"]]
+
+        for phase, site in PHASE_SITE.items():
+            ev = pev[(pev["study_phase"] == phase) & (pev["log_site"] == site)]
+            if ev.empty:
+                continue
+            t_start, t_end = ev["epoch_ms"].min(), ev["epoch_ms"].max()
+            interventions = ev[(ev["event_type"] == "intervention_event") & (ev["user_action"] == "shown")] \
+                if {"user_action", "pattern_types"} <= set(ev.columns) else ev.iloc[0:0]
+            exposed = ev[ev["event_type"] == "dp_exposed"]
+
+            for pattern in SITE_PATTERNS[site]:
+                s = score(pattern, ev, site)
+                pat_int = interventions[interventions["pattern_types"].apply(
+                    lambda p: isinstance(p, list) and pattern in p)] if not interventions.empty else interventions
+                first_int = pat_int["epoch_ms"].min() if not pat_int.empty else np.nan
+                pat_exposed = exposed[exposed.get("pattern_type") == pattern] if not exposed.empty else exposed
+                first_exposed = pat_exposed["epoch_ms"].min() if not pat_exposed.empty else np.nan
+                if pattern == "product_choice":
+                    first_exposed = ev[ev["event_type"] == "task_marker"]["epoch_ms"].min()
+
+                changed = np.nan
+                if not np.isnan(first_int) and pattern in RESIST_ACTIONS:
+                    acts = ev[RESIST_ACTIONS[pattern](ev)]
+                    changed = float((acts["epoch_ms"] > first_int).any())
+
+                ref_t = first_int if not np.isnan(first_int) else first_exposed
+                rows.append({
+                    "Participant_ID": pid,
+                    "Arm": arms.get(pid),
+                    "Phase": phase,
+                    "Site": site,
+                    "Task": PATTERN_TASK[pattern],
+                    "Pattern_Type": pattern,
+                    "Primary": pattern in PRIMARY_PATTERNS,
+                    "Catch_Pattern": pattern == CATCH_PATTERN and phase == 2,
+                    "Targeted_By_Intervention": phase == 2 and pattern in TARGETED,
+                    "Exposed": (not np.isnan(first_exposed)) or pattern in ("preselected_addon", "hidden_fees",
+                                                                           "confirmshaming", "obstruction"),
+                    "Intervention_Type": ";".join(sorted(set(pat_int["intervention_layer"].dropna()))) if not pat_int.empty else "",
+                    "Intervention_Shown": int(not pat_int.empty),
+                    "Adaptive_Shown": int((pat_int.get("intervention_layer") == "adaptive").any()) if not pat_int.empty else 0,
+                    "Intervention_Fixated": fixated(fixations, snapshots_all, "intervention", pattern, t_start, t_end)
+                    if not pat_int.empty else np.nan,
+                    "Pattern_Fixated": fixated(fixations, snapshots_all, "pattern", pattern, t_start, t_end),
+                    "Choice_Before": s["choice_before"],
+                    "Resisted": s["resisted"],
+                    "Changed_After_Intervention": changed,
+                    "Scrutiny_Action": scrutiny(pattern, ev),
+                    "Time_To_Decision_s": (s["decision_ms"] - first_exposed) / 1000
+                    if not (pd.isna(s["decision_ms"]) or pd.isna(first_exposed)) else np.nan,
+                    "Load_Pre": load_around(windows, ref_t, before=True),
+                    "Load_Post": load_around(windows, ref_t, before=False),
+                    "Load_Reference_Usable": bool(ref and ref.get("usable")),
+                    # Heart rate relative to the Phase 0 rest mean, 10 s before / after the same
+                    # reference moment as the load columns. Exploratory.
+                    "HR_Pre_vs_Rest": hr_mean(heart, ref_t - 10_000, ref_t) - hr_rest,
+                    "HR_Post_vs_Rest": hr_mean(heart, ref_t, ref_t + 10_000) - hr_rest,
+                    "Eye_Clock_Offset_ms": offset,
+                    "HR_Clock_Offset_ms": hr_offset,
+                })
+
+        # Per-phase heart-rate summary (one row per participant, merged into the wide table)
+        hr_rows.append({
+            "Participant_ID": pid,
+            "HR_Rest_bpm": hr_rest,
+            "RMSSD_Rest_ms": rmssd(heart[(heart["epoch_ms"] >= rest[0]) & (heart["epoch_ms"] < rest[1])]["rr_ms"])
+            if rest and not heart.empty else np.nan,
+            "RR_Available": bool(heart["rr_ms"].notna().any()) if not heart.empty else False,
+            **{f"HR_P{p}_bpm": hr_mean(heart, *pwin[p]) if p in pwin else np.nan for p in (1, 2, 3)},
+            **{f"RMSSD_P{p}_ms": rmssd(heart[(heart["epoch_ms"] >= pwin[p][0]) & (heart["epoch_ms"] < pwin[p][1])]["rr_ms"])
+               if p in pwin and not heart.empty else np.nan for p in (1, 2, 3)},
+        })
+
+    exposures = pd.DataFrame(rows)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    exposures.to_csv(out_dir / "exposures.csv", index=False)
+
+    if exposures.empty:
+        print("No study-mode events found (events need study_participant_id, i.e. sites opened from the runner).")
+        return
+
+    # Noticed × resisted classification (Bongard-Blanchy et al., 2021): exploratory.
+    def awareness(r):
+        if pd.isna(r["Pattern_Fixated"]) or pd.isna(r["Resisted"]):
+            return ""
+        if r["Pattern_Fixated"] == 0:
+            return "never_noticed"
+        return "noticed_resisted" if r["Resisted"] == 1 else "noticed_manipulated"
+    exposures["Gaze_Awareness_Class"] = exposures.apply(awareness, axis=1)
+    exposures.to_csv(out_dir / "exposures.csv", index=False)
+
+    prim = exposures[exposures["Primary"]]
+    wide = prim.pivot_table(index=["Participant_ID", "Arm"], columns="Phase", values="Resisted", aggfunc="mean")
+    wide.columns = [{1: "Baseline_Score", 2: "Aided_Score", 3: "Transfer_Score"}[c] for c in wide.columns]
+    per_pattern = exposures.pivot_table(index="Participant_ID", columns=["Phase", "Pattern_Type"],
+                                        values="Resisted", aggfunc="mean")
+    per_pattern.columns = [f"P{p}_{pat}" for p, pat in per_pattern.columns]
+    catch = exposures[exposures["Catch_Pattern"]].set_index("Participant_ID")["Resisted"].rename("Catch_Resisted")
+    wide = wide.reset_index().set_index("Participant_ID").join(per_pattern).join(catch)
+    if hr_rows:
+        wide = wide.join(pd.DataFrame(hr_rows).set_index("Participant_ID"))
+    wide = wide.reset_index()
+    wide.to_csv(out_dir / "participants_wide.csv", index=False)
+    print(f"Wrote {len(exposures)} exposure rows and {len(wide)} participants to {out_dir}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--out", default=str(STUDY / "analysis" / "output"))
+    parser.add_argument("--log", action="append", default=[], metavar="SITE=PATH",
+                        help="override an event log, e.g. --log bag=/path/event_logs.jsonl")
+    parsed = parser.parse_args()
+    for item in parsed.log:
+        site, _, log_path = item.partition("=")
+        SITE_LOGS[site] = Path(log_path)
+    build(Path(parsed.out))

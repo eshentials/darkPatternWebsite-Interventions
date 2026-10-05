@@ -4,12 +4,10 @@ import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import {
   HighlightIntervention,
-  StaticIntervention,
   TemporalIntervention,
-  PersonalizedIntervention,
 } from '../components/Interventions';
 import { useIntervention } from '../context/InterventionContext';
-import { getInterventionText, TIME_THRESHOLDS } from '../data/interventionConfig';
+import { TIME_THRESHOLDS } from '../data/interventionConfig';
 
 const Subscription = () => {
   const navigate = useNavigate();
@@ -19,11 +17,8 @@ const Subscription = () => {
     checkIntervention,
     activeInterventions,
     dismissIntervention,
-    canShowIntervention,
     checkSubscriptionReadBeforeAccept,
   } = useIntervention();
-  const task3StaticText = getInterventionText('T3', 'static');
-  const task3HighlightText = getInterventionText('T3', 'highlight');
   const hasLoggedTaskStart = useRef(false);
   const pageEnteredAt = useRef(Date.now());
 
@@ -60,7 +55,8 @@ const Subscription = () => {
   const handleAccept = () => {
     // Behavioural check: did the user spend enough time reading before accepting?
     const minSeconds = TIME_THRESHOLDS.T3.minSecondsOnPageBeforeAccept;
-    // Non-blocking nudge if too quick; does not prevent them from accepting
+    // Adaptive arm: contingent prompt if accepted within the threshold.
+    // Shown inside the review gate (static set), so it is seen before continuing.
     checkSubscriptionReadBeforeAccept('T3', pageEnteredAt.current, minSeconds);
 
     if (!checkIntervention('T3', 'click', completeAccept)) return;
@@ -110,36 +106,23 @@ const Subscription = () => {
               Yes, add Tech Insider Club
             </button>
 
-            {canShowIntervention('T3', 'highlight') && task3HighlightText && (
-              <HighlightIntervention taskId="T3" text={task3HighlightText} />
-            )}
-
             <button
               id="task3-decline-subscription"
               data-task-id="T3"
               data-outcome-type="resistant"
               data-decision-role="final"
-              data-aoi-type="deceptive"
+              data-aoi-id="dp-confirmshaming-decline"
+              data-pattern-type="confirmshaming"
               onClick={handleDecline}
               className="w-full text-sm text-textMuted hover:text-primary"
             >
               No, I don't want to save money
             </button>
+
+            {/* Static set: note placed directly under the shaming button */}
+            <HighlightIntervention taskId="T3" pattern="confirmshaming" placement="decline" />
           </div>
-          
-          <div data-intervention-slot="post-decision">
-            {canShowIntervention('T3', 'static') && task3StaticText && !canShowIntervention('T3', 'highlight') && (
-              <StaticIntervention taskId="T3" text={task3StaticText} />
-            )}
-            {/* Personalized nudge: accepted too quickly or cognitive load low */}
-            {activeInterventions['T3-personalized'] && (
-              <PersonalizedIntervention
-                taskId="T3"
-                intervention={activeInterventions['T3-personalized']}
-                onDismiss={(result) => dismissIntervention('T3-personalized', result)}
-              />
-            )}
-          </div>
+
         </div>
       </div>
 
@@ -147,6 +130,7 @@ const Subscription = () => {
         <TemporalIntervention
           taskId="T3"
           intervention={activeInterventions['T3-temporal']}
+          adaptivePrompt={activeInterventions['T3-adaptive']}
           onDismiss={(result) => dismissIntervention('T3-temporal', result)}
         />
       )}

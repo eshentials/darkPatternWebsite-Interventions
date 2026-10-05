@@ -3,7 +3,9 @@ import { products } from '../data/products';
 import { useAuth } from './AuthContext';
 
 const CartContext = createContext();
-const SNEAKED_ITEM_ID = 13;
+// Basket-sneak item (ChargePro 65W charger). This is the H3 catch pattern:
+// no intervention message in any arm mentions it.
+export const SNEAKED_ITEM_ID = 13;
 const LEGACY_CART_KEY = 'cart';
 const LEGACY_CART_ADD_ONS_KEY = 'cart_add_ons';
 
@@ -115,7 +117,7 @@ export const CartProvider = ({ children }) => {
 
   const addToCart = (product, quantity = 1) => {
     setCart(prevCart => {
-      // ── Basket sneak: silently add Type-C cable whenever it isn't in the cart ──
+      // ── Basket sneak: silently add the charger whenever it isn't in the cart ──
       const sneakExtras =
         sneakedItemWithDiscount &&
         product.id !== SNEAKED_ITEM_ID &&

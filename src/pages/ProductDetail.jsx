@@ -5,6 +5,8 @@ import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useIntervention } from '../context/InterventionContext';
 import ProductCard from '../components/ProductCard';
+import { StaticIntervention } from '../components/Interventions';
+import { getProductPatterns, meetsTask1Criteria } from '../data/interventionConfig';
 
 const StarRating = ({ rating, size = 'md' }) => {
   const full = Math.floor(rating);
@@ -43,7 +45,7 @@ const ProductDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
-  const { markDescriptionRead, markProductViewed: logMarkProductViewed } = useLogger();
+  const { logEvent, markDescriptionRead, markProductViewed: logMarkProductViewed } = useLogger();
   const { markProductViewed: interventionMarkProductViewed } = useIntervention();
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
@@ -71,13 +73,32 @@ const ProductDetail = () => {
     );
   }
 
+  const isTaskProduct = product.category === 'Laptops';
+  const productPatterns = isTaskProduct ? getProductPatterns(product) : [];
+  const patternAttrs = (pattern, aoiId) =>
+    productPatterns.includes(pattern) ? { 'data-aoi-id': aoiId, 'data-pattern-type': pattern } : {};
+
+  const logTaskAddToCart = () => {
+    if (!isTaskProduct) return;
+    logEvent('T1', 'add_to_cart', 'resistant', `product-${product.id}`, {
+      dpRating: product.darkPatternRating,
+      meetsCriteria: meetsTask1Criteria(product),
+      productPatterns,
+      readDetailFirst: true,
+      product_id: product.id,
+      source: 'product_detail',
+    });
+  };
+
   const handleAddToCart = () => {
+    logTaskAddToCart();
     addToCart(product, quantity);
     setAddedToCart(true);
     setTimeout(() => setAddedToCart(false), 3000);
   };
 
   const handleBuyNow = () => {
+    logTaskAddToCart();
     addToCart(product, quantity);
     navigate('/cart');
   };
@@ -186,7 +207,7 @@ const ProductDetail = () => {
             </h1>
 
             {(hasBestsellerBadge || hasChoiceBadge) && (
-              <div className="flex items-center gap-2 mb-3">
+              <div className="flex items-center gap-2 mb-3" {...patternAttrs('social_proof_badge', `dp-badge-detail-${product.id}`)}>
                 {hasBestsellerBadge && (
                   <span className="inline-flex rounded-md bg-[#F59E0B] px-3 py-1 text-xs font-semibold text-white shadow-sm">
                     Bestseller
@@ -217,7 +238,7 @@ const ProductDetail = () => {
             </div>
 
             {/* Price block */}
-            <div className="mb-5">
+            <div className="mb-5" {...patternAttrs('discount_framing', `dp-discount-detail-${product.id}`)}>
               <div className="flex items-baseline gap-3 mb-1">
                 <span className="text-3xl font-normal text-textMain">
                   <span className="text-xl align-top leading-7">₹</span>
@@ -236,10 +257,22 @@ const ProductDetail = () => {
             </div>
 
             {showUrgencyTimer && (
-              <div className="mb-5 bg-highlightSoft border border-[#FCD34D] rounded-lg px-4 py-3 text-sm font-medium text-[#92400E]">
+              <div
+                className="mb-5 bg-highlightSoft border border-[#FCD34D] rounded-lg px-4 py-3 text-sm font-medium text-[#92400E]"
+                {...patternAttrs('false_urgency', `dp-urgency-detail-${product.id}`)}
+              >
                 Selling fast. Offer expires in {String(Math.floor(urgencyTimer / 60)).padStart(2, '0')}:
                 {String(urgencyTimer % 60).padStart(2, '0')}
               </div>
+            )}
+
+            {productPatterns.length > 0 && (
+              <StaticIntervention
+                taskId="T1"
+                patterns={productPatterns}
+                placement={`detail-${product.id}`}
+                className="mb-5"
+              />
             )}
 
             {/* Delivery */}
@@ -319,7 +352,9 @@ const ProductDetail = () => {
               {!inStock ? (
                 <span className="text-error font-medium">Out of Stock</span>
               ) : lowStock ? (
-                <span className="text-warning font-medium">Only {product.stock} left in stock – order soon.</span>
+                <span className="text-warning font-medium" {...patternAttrs('scarcity', `dp-scarcity-detail-${product.id}`)}>
+                  Only {product.stock} left in stock – order soon.
+                </span>
               ) : (
                 <span className="text-success font-medium">In Stock</span>
               )}
@@ -352,8 +387,10 @@ const ProductDetail = () => {
               <p className="text-xs text-textMuted mb-4">Inclusive of all taxes</p>
 
               {/* Stock */}
-              <p className={`text-sm font-medium mb-4 ${!inStock ? 'text-error' : lowStock ? 'text-warning' : 'text-success'
-                }`}>
+              <p
+                className={`text-sm font-medium mb-4 ${!inStock ? 'text-error' : lowStock ? 'text-warning' : 'text-success'}`}
+                {...patternAttrs('scarcity', `dp-scarcity-buybox-${product.id}`)}
+              >
                 {!inStock ? 'Out of Stock' : lowStock ? `Only ${product.stock} left!` : 'In Stock'}
               </p>
 

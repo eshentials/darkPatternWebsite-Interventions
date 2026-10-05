@@ -3,10 +3,13 @@ import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-route
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { LoggingProvider } from './context/LoggingContext';
-import { InterventionProvider } from './context/InterventionContext';
+import { InterventionProvider, useIntervention } from './context/InterventionContext';
 
-import { EyeTrackingProvider } from './context/EyeTrackingContext';
+import { EyeTrackingProvider, useEyeTracking } from './context/EyeTrackingContext';
 import Header from './components/Header';
+import AoiTracker from './components/AoiTracker';
+import { AdaptivePromptTray } from './components/Interventions';
+import { isStudyMode } from './lib/study';
 import Home from './pages/Home';
 import Products from './pages/Products';
 import ProductDetail from './pages/ProductDetail';
@@ -25,12 +28,38 @@ import MembershipPausePrompt from './pages/MembershipPausePrompt';
 import MembershipDataRetention from './pages/MembershipDataRetention';
 import SubscriptionCancelled from './pages/SubscriptionCancelled';
 
+// Feeds on-screen AOIs to the adaptive engine and to the live eye tracker.
+function StudyInstrumentation() {
+  const { reportVisibleAois, arm, armSource } = useIntervention();
+  const { sendAoiUpdate } = useEyeTracking();
+
+  const handleSnapshot = (aois) => {
+    reportVisibleAois(aois);
+    const rects = {};
+    aois.forEach((a) => { rects[a.id] = { x: a.x, y: a.y, width: a.width, height: a.height }; });
+    sendAoiUpdate(rects);
+  };
+
+  return (
+    <>
+      <AoiTracker onSnapshot={handleSnapshot} />
+      <AdaptivePromptTray />
+      {!isStudyMode() && (
+        <div className="fixed bottom-2 left-2 z-[70] rounded bg-black/70 px-2 py-1 text-[10px] text-white">
+          DEV · arm={arm ?? '…'} ({armSource})
+        </div>
+      )}
+    </>
+  );
+}
+
 function AppContent() {
   const location = useLocation();
   const hideFooter = location.pathname === '/data-retention-offer';
 
   return (
     <div className="min-h-screen bg-white text-textBody">
+      <StudyInstrumentation />
       <Header />
       <Routes>
         <Route path="/" element={<Home />} />

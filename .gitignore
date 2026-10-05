@@ -23,3 +23,11 @@ dist-ssr
 *.sln
 *.sw?
 
+
+# Study data — participant data must not be committed
+study/sessions/
+study/analysis/output/
+study/.logs/
+eyetracker/raw/
+eyetracker/session.lock
+heartrate/raw/

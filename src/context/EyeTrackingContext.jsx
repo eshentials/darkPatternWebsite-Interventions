@@ -194,9 +194,13 @@ export const EyeTrackingProvider = ({ children }) => {
     if (seq === prevSequenceRef.current) return; // already forwarded
     prevSequenceRef.current = seq;
 
+    // Forward every window, including Low ones: the adaptive low-load prompt
+    // depends on them. (Previously only non-Low windows were forwarded, so the
+    // low-load trigger could never fire.)
     const ed = entry.eye_data;
-    if (ed?.cognitive_load_level && ed.cognitive_load_level !== 'Low') {
+    if (ed?.cognitive_load_level) {
       submitEyeSignal({
+        sequence: seq,
         level: ed.cognitive_load_level,
         score: ed.cognitive_load_score ?? 0,
         elevated: ed.cognitive_load_elevated ?? false,

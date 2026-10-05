@@ -1,15 +1,25 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useCart } from '../context/CartContext';
+import { SNEAKED_ITEM_ID, useCart } from '../context/CartContext';
+import { useLogger } from '../context/LoggingContext';
+import { useIntervention } from '../context/InterventionContext';
 import { products, getCategories } from '../data/products';
+import { getProductPatterns, meetsTask1Criteria } from '../data/interventionConfig';
 import tasksData from '../data/tasks.json';
+import TaskSelfReportModal from './TaskSelfReportModal';
+
+const MEMBERSHIP_PRODUCT_ID = 903;
+const THRESHOLD_ITEM_ID = 904;
 
 const DEFAULT_TASK_STATES = { t1: 'idle', t2: 'idle', t3: 'idle' };
 
 const Header = () => {
-  const { user, logout, setUserSession } = useAuth();
-  const { getCartItemsCount } = useCart();
+  const { user, logout, setUserSession, membershipStatus } = useAuth();
+  const { cart, selectedAddOns, getCartItemsCount } = useCart();
+  const { logEvent } = useLogger();
+  const { wasPriceBreakdownOpened } = useIntervention();
+  const [selfReportOpen, setSelfReportOpen] = useState(false);
   const navigate = useNavigate();
 
   // Modal / menu state
@@ -96,9 +106,41 @@ const Header = () => {
     });
   };
 
+  /**
+   * State of the participant's final choice when they click "End Task N".
+   * The master exposure dataset (study/analysis) scores resistance from these.
+   */
+  const buildTaskSnapshot = (taskKey) => {
+    const cartIds = cart.map((item) => item.id);
+    if (taskKey === 'task1') {
+      const laptops = cart.filter((item) => item.category === 'Laptops');
+      const finalProduct = laptops[laptops.length - 1] ?? null;
+      return {
+        cart_product_ids: cartIds,
+        task_products_in_cart: laptops.map((item) => item.id),
+        final_product_id: finalProduct?.id ?? null,
+        final_product_dp_rating: finalProduct?.darkPatternRating ?? null,
+        final_product_patterns: finalProduct ? getProductPatterns(finalProduct) : [],
+        final_product_meets_criteria: finalProduct ? meetsTask1Criteria(finalProduct) : false,
+      };
+    }
+    if (taskKey === 'task2') {
+      return {
+        cart_product_ids: cartIds,
+        addons_selected: Object.keys(selectedAddOns).filter((key) => selectedAddOns[key]),
+        sneaked_item_in_cart: cartIds.includes(SNEAKED_ITEM_ID),
+        threshold_item_in_cart: cartIds.includes(THRESHOLD_ITEM_ID),
+        membership_upsell_in_cart: cartIds.includes(MEMBERSHIP_PRODUCT_ID),
+        price_breakdown_opened: wasPriceBreakdownOpened('T2'),
+      };
+    }
+    return { membership_status: membershipStatus };
+  };
+
   const handleStartTask = async (taskKey) => {
     if (!hasLoggedInUser) return;
     const cfg = TASK_CONFIG[taskKey];
+    logEvent('TASK', 'task_marker', 'start', taskKey, { header_task: Number(cfg.label) });
     setTaskSubmitting(true);
     await updateDbField(cfg.startCol, new Date().toISOString());
     setTaskStates((prev) => ({ ...prev, [cfg.stateKey]: 'running' }));
@@ -106,9 +148,14 @@ const Header = () => {
     setTaskSubmitting(false);
   };
 
-  const handleEndTask = async (taskKey) => {
+  const handleEndTask = async (taskKey, extra = {}) => {
     if (!hasLoggedInUser) return;
     const cfg = TASK_CONFIG[taskKey];
+    logEvent('TASK', 'task_marker', 'end', taskKey, {
+      header_task: Number(cfg.label),
+      snapshot: buildTaskSnapshot(taskKey),
+      ...extra,
+    });
     await updateDbField(cfg.endCol, new Date().toISOString());
     setTaskStates((prev) => ({ ...prev, [cfg.stateKey]: 'done' }));
     const formUrl = TASK_FORM_LINKS[taskKey];
@@ -361,7 +408,7 @@ const Header = () => {
                 </button>
               )}
               {hasLoggedInUser && activeTaskButton === 'end1' && (
-                <button type="button" onClick={() => handleEndTask('task1')}
+                <button type="button" onClick={() => setSelfReportOpen(true)}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   End Task 1
                 </button>
@@ -577,6 +624,16 @@ const Header = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {selfReportOpen && (
+        <TaskSelfReportModal
+          onAnswer={(answer) => {
+            setSelfReportOpen(false);
+            handleEndTask('task1', { self_report_meets_criteria: answer });
+          }}
+          onCancel={() => setSelfReportOpen(false)}
+        />
       )}
 
       {taskFormPopup && (

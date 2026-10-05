@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { ObstructionInterventions } from '../components/Interventions';
 
 const MembershipDashboard = () => {
   const { user, membershipStatus, membershipCancelled } = useAuth();
@@ -62,6 +63,7 @@ const MembershipDashboard = () => {
     <div className="min-h-screen bg-bgAlt py-8">
       <div className="site-container max-w-5xl">
         <h1 className="text-3xl font-semibold text-textMain mb-6">Membership Dashboard</h1>
+        {!membershipCancelled && <ObstructionInterventions placement="dashboard" />}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Profile */}
@@ -139,7 +141,12 @@ const MembershipDashboard = () => {
                 <div className="mt-6 rounded-lg border border-borderSoft bg-bgAlt p-4">
                   <p className="text-sm font-semibold text-textMain mb-1">{currentMembership.title}</p>
                   <p className="text-xs text-textMuted mb-3">{currentMembership.description}</p>
-                  <Link to={currentMembership.ctaHref} className="text-xs text-textMuted hover:text-primary underline">
+                  <Link
+                    to={currentMembership.ctaHref}
+                    className="text-xs text-textMuted hover:text-primary underline"
+                    data-aoi-id="dp-obstruction-manage-link"
+                    data-pattern-type="obstruction"
+                  >
                     {currentMembership.ctaLabel}
                   </Link>
                 </div>
