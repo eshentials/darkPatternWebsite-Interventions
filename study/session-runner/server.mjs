@@ -48,7 +48,9 @@ export const PHASES = [
 
 // Phase 0 timing (seconds). The eye tracker's own baseline is the first part of
 // the rest period; the remainder gives the "rest" reference windows.
-export const PHASE0 = { restSeconds: 60, eyeBaselineSeconds: 30, arithmeticSeconds: 60 };
+// Counting backwards in steps of 17 is the high-load condition of Krejtz et al.
+// (2018), which separated pupil response from a neutral baseline reliably.
+export const PHASE0 = { restSeconds: 60, eyeBaselineSeconds: 30, arithmeticSeconds: 60, arithmeticStep: 17 };
 
 const safeId = (value) => String(value ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '');
 
@@ -352,6 +354,19 @@ const routes = {
     const file = path.join(sessionDir(current.participantId), 'questionnaire.json');
     await fsp.writeFile(file, JSON.stringify({ submitted_at: new Date().toISOString(), ...answers }, null, 2));
     await appendSessionLog(current.participantId, { source: 'runner', event_type: 'questionnaire_submitted' });
+    return { ok: true };
+  },
+
+  // Raw NASA-TLX + satisfaction after each site (Schmutz et al., 2009: subjective
+  // load differed between shops and tracked completion time and satisfaction).
+  'POST /api/site-ratings': async (ratings) => {
+    if (!current.participantId) return { status: 400, body: { error: 'No active session' } };
+    const file = path.join(sessionDir(current.participantId), 'site_ratings.json');
+    let existing = [];
+    try { existing = JSON.parse(await fsp.readFile(file, 'utf8')); } catch { /* first site */ }
+    existing.push({ submitted_at: new Date().toISOString(), ...ratings });
+    await fsp.writeFile(file, JSON.stringify(existing, null, 2));
+    await appendSessionLog(current.participantId, { source: 'runner', event_type: 'site_ratings_submitted', data: ratings });
     return { ok: true };
   },
 

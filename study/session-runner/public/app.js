@@ -180,10 +180,12 @@ $('btn-rest').addEventListener('click', async () => {
 
 $('btn-arith').addEventListener('click', async () => {
   const { arithmeticSeconds } = state.config.phase0;
-  const startN = 300 + Math.floor(Math.random() * 600);
+  const step = state.config.phase0.arithmeticStep ?? 7;
+  const startN = 600 + Math.floor(Math.random() * 400);
   const answers = [];
-  let expected = startN - 7;
+  let expected = startN - step;
   $('arith-start-n').textContent = startN;
+  $('arith-step').textContent = step;
   $('arith-input').value = '';
   await enterFullscreen();
   show('screen-arith');
@@ -193,7 +195,7 @@ $('btn-arith').addEventListener('click', async () => {
     if (e.key !== 'Enter') return;
     const value = Number.parseInt($('arith-input').value, 10);
     answers.push({ t: Date.now(), value, expected, correct: value === expected });
-    expected = (Number.isNaN(value) ? expected : value) - 7;
+    expected = (Number.isNaN(value) ? expected : value) - step;
     $('arith-input').value = '';
   };
   $('arith-input').addEventListener('keydown', onKey);
@@ -206,6 +208,7 @@ $('btn-arith').addEventListener('click', async () => {
     data: {
       eyeMarker: 'arith_end',
       startN,
+      step,
       answers,
       correct: answers.filter((a) => a.correct).length,
     },
@@ -269,8 +272,11 @@ const renderPhases = () => {
 
   container.querySelectorAll('[data-done]').forEach((btn) => btn.addEventListener('click', async () => {
     const phase = Number(btn.dataset.done);
+    const p = state.config.phases.find((x) => x.phase === phase);
     await sessionEvent(`phase${phase}_end`, { phase, data: { eyeMarker: `phase${phase}_end` } });
     btn.disabled = true;
+    setBadge($(`phase-badge-${phase}`), 'rating…', 'warn');
+    await collectSiteRatings(phase, p);
     setBadge($(`phase-badge-${phase}`), 'done', 'ok');
     const next = container.querySelector(`[data-open="${phase + 1}"]`);
     if (next) next.disabled = false;
@@ -278,6 +284,38 @@ const renderPhases = () => {
     log(`Phase ${phase} complete`);
   }));
 };
+
+// ── After each site: raw NASA-TLX + satisfaction (participant-facing) ─────────
+const SITE_NAMES = { bag: 'PaperNook', techbuy: 'TechBuy', protein: 'NutriNova' };
+
+const collectSiteRatings = (phase, p) => new Promise((resolve) => {
+  const form = $('site-ratings');
+  const name = SITE_NAMES[p.site] ?? p.site;
+  form.innerHTML = `
+    <h1>About the ${name} website</h1>
+    <p class="hint">Think only about the website you just used.</p>
+    ${TLX.map(([key, title, question, left, right]) => `
+      <fieldset class="slider-row">
+        <legend>${title} — ${question}</legend>
+        <input type="range" name="${key}" min="0" max="100" step="5" value="50" />
+        <div class="slider-ends"><span>${left}</span><span>${right}</span></div>
+      </fieldset>`).join('')}
+    <fieldset>
+      <legend>Overall, how satisfied are you with shopping on ${name}?</legend>
+      ${scale('satisfaction', 7, 'Very dissatisfied', 'Very satisfied')}
+    </fieldset>
+    <button type="submit">Continue</button>`;
+  show('screen-site-ratings');
+  window.scrollTo(0, 0);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(form).entries());
+    await api('POST', '/api/site-ratings', { phase, site: p.site, ...data });
+    hide('screen-site-ratings');
+    log(`Ratings saved for ${name}`);
+    resolve();
+  };
+});
 
 // ── Phase 4: questionnaire ───────────────────────────────────────────────────
 const SITES = [
@@ -379,15 +417,6 @@ const buildQuestionnaire = () => {
     <h2>${aided ? '4' : '3'}. Your choices</h2>
     ${AUTONOMY_ITEMS.map(([key, text]) => `
       <fieldset><legend>${text}</legend>${scale(key, 5, 'Strongly disagree', 'Strongly agree')}</fieldset>`).join('')}
-
-    <h2>${aided ? '5' : '4'}. Workload on the TechBuy (laptop) website</h2>
-    <p class="hint">Think only about the second website, TechBuy.</p>
-    ${TLX.map(([key, title, question, left, right]) => `
-      <fieldset class="slider-row">
-        <legend>${title} — ${question}</legend>
-        <input type="range" name="${key}" min="0" max="100" step="5" value="50" />
-        <div class="slider-ends"><span>${left}</span><span>${right}</span></div>
-      </fieldset>`).join('')}
 
     <button type="submit">Submit</button>`;
 };

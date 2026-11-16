@@ -9,7 +9,8 @@ Implemented in `session-runner/public/app.js` and saved to `sessions/<pid>/quest
 3. **Trust in the assistant** (static and adaptive arms only). Jian, Bisantz & Drury (2000), 12 items, 1–7, with "system" changed to "assistant" ("the assistant" = the messages on TechBuy). Items 1–5 are distrust items: reverse-score them before averaging.
 4. **Intrusiveness** (aided arms only), 1–5 agree: "The messages interrupted what I was doing." and "The messages were annoying."
 5. **Perceived autonomy** (everyone), 1–5 agree: "The choices I made on the websites were my own." and "I felt pressured into some choices by the websites." (reverse-score the second item).
-6. **Raw NASA-TLX** for the TechBuy site (everyone). Six 0–100 sliders in steps of 5. Raw TLX = the unweighted mean (performance runs from perfect = 0 to failure = 100).
+
+Workload is no longer asked at the end. **After each site** (Phases 1–3), the runner asks for a **raw NASA-TLX** (six 0–100 sliders in steps of 5; raw TLX = the unweighted mean; performance runs from perfect = 0 to failure = 100) and "Overall, how satisfied are you with shopping on [site]?" (1–7). Saved to `sessions/<pid>/site_ratings.json` (Schmutz et al., 2009; see `LITERATURE.md`).
 
 Then the debrief (`session-runner/public/debrief.html`; fill in the bracketed placeholders).
 

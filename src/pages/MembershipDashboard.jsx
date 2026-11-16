@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { ObstructionInterventions } from '../components/Interventions';
 
 const MembershipDashboard = () => {
   const { user, membershipStatus, membershipCancelled } = useAuth();
@@ -63,7 +62,6 @@ const MembershipDashboard = () => {
     <div className="min-h-screen bg-bgAlt py-8">
       <div className="site-container max-w-5xl">
         <h1 className="text-3xl font-semibold text-textMain mb-6">Membership Dashboard</h1>
-        {!membershipCancelled && <ObstructionInterventions placement="dashboard" />}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Profile */}

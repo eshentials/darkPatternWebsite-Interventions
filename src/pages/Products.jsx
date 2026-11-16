@@ -2,6 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
 import { products, getCategories } from '../data/products';
+import { TacticPanel } from '../components/Interventions';
+import { getProductPatterns } from '../data/interventionConfig';
 
 const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -89,6 +91,14 @@ const Products = () => {
   }, [effectiveCategory, sortBy, urlQuery]);
 
   const isSearching = urlQuery.trim().length > 0;
+
+  // Tactics shown on the listed laptop cards (scarcity only appears on detail pages).
+  const listingPatterns = [...new Set(
+    filteredAndSortedProducts
+      .filter((p) => p.category === 'Laptops')
+      .flatMap((p) => getProductPatterns(p))
+      .filter((p) => p !== 'scarcity')
+  )];
 
   return (
     <div className="min-h-screen bg-white">
@@ -222,6 +232,14 @@ const Products = () => {
                 </select>
               </div>
             </div>
+
+            <TacticPanel
+              taskId="T1"
+              patterns={listingPatterns}
+              placement="listing"
+              numbered
+              className="mb-5 max-w-2xl"
+            />
 
             {/* Product grid */}
             {filteredAndSortedProducts.length > 0 ? (

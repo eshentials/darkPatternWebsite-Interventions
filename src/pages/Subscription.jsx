@@ -2,10 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
-import {
-  HighlightIntervention,
-  TemporalIntervention,
-} from '../components/Interventions';
+import { TacticPanel } from '../components/Interventions';
 import { useIntervention } from '../context/InterventionContext';
 import { TIME_THRESHOLDS } from '../data/interventionConfig';
 
@@ -14,9 +11,8 @@ const Subscription = () => {
   const { addToCart } = useCart();
   const { logEvent } = useLogger();
   const {
-    checkIntervention,
-    activeInterventions,
-    dismissIntervention,
+    openSelfCheck,
+    giveFeedback,
     checkSubscriptionReadBeforeAccept,
   } = useIntervention();
   const hasLoggedTaskStart = useRef(false);
@@ -49,6 +45,7 @@ const Subscription = () => {
   const completeDecline = () => {
     logEvent('T3', 'outcome_selected', 'resistant', 'task3-decline-subscription');
     logEvent('T3', 'task_end', 'resistant', 'task3-decline-subscription');
+    giveFeedback('declinedUpsell'); // adaptive arm only; stays visible on the next page
     navigate('/checkout');
   };
 
@@ -56,15 +53,15 @@ const Subscription = () => {
     // Behavioural check: did the user spend enough time reading before accepting?
     const minSeconds = TIME_THRESHOLDS.T3.minSecondsOnPageBeforeAccept;
     // Adaptive arm: contingent prompt if accepted within the threshold.
-    // Shown inside the review gate (static set), so it is seen before continuing.
+    // It is shown inside the self-check, so it is seen before continuing.
     checkSubscriptionReadBeforeAccept('T3', pageEnteredAt.current, minSeconds);
 
-    if (!checkIntervention('T3', 'click', completeAccept)) return;
+    if (!openSelfCheck('T3', completeAccept, 'accept')) return;
     completeAccept();
   };
 
   const handleDecline = () => {
-    if (!checkIntervention('T3', 'click', completeDecline)) return;
+    if (!openSelfCheck('T3', completeDecline, 'decline')) return;
     completeDecline();
   };
 
@@ -97,6 +94,8 @@ const Subscription = () => {
           <div className="flex flex-col gap-3">
             <button
               id="task3-accept-subscription"
+              data-aoi-id="option-upsell-accept"
+              data-option-role="manipulative"
               data-task-id="T3"
               data-outcome-type="manipulative"
               data-decision-role="final"
@@ -113,27 +112,20 @@ const Subscription = () => {
               data-decision-role="final"
               data-aoi-id="dp-confirmshaming-decline"
               data-pattern-type="confirmshaming"
+              data-option-role="resistant"
               onClick={handleDecline}
               className="w-full text-sm text-textMuted hover:text-primary"
             >
               No, I don't want to save money
             </button>
 
-            {/* Static set: note placed directly under the shaming button */}
-            <HighlightIntervention taskId="T3" pattern="confirmshaming" placement="decline" />
+            {/* Static arm: message directly under the shaming button, at page load */}
+            <TacticPanel taskId="T3" patterns={['confirmshaming']} placement="decline" className="mt-1" />
           </div>
 
         </div>
       </div>
 
-      {activeInterventions['T3-temporal'] && (
-        <TemporalIntervention
-          taskId="T3"
-          intervention={activeInterventions['T3-temporal']}
-          adaptivePrompt={activeInterventions['T3-adaptive']}
-          onDismiss={(result) => dismissIntervention('T3-temporal', result)}
-        />
-      )}
     </div>
   );
 };

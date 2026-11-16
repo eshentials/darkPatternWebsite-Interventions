@@ -5,7 +5,7 @@ import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useIntervention } from '../context/InterventionContext';
 import ProductCard from '../components/ProductCard';
-import { StaticIntervention } from '../components/Interventions';
+import { PatternMarker, TacticPanel } from '../components/Interventions';
 import { getProductPatterns, meetsTask1Criteria } from '../data/interventionConfig';
 
 const StarRating = ({ rating, size = 'md' }) => {
@@ -46,7 +46,7 @@ const ProductDetail = () => {
   const navigate = useNavigate();
   const { addToCart } = useCart();
   const { logEvent, markDescriptionRead, markProductViewed: logMarkProductViewed } = useLogger();
-  const { markProductViewed: interventionMarkProductViewed } = useIntervention();
+  const { markProductViewed: interventionMarkProductViewed, checkAddWithoutRead } = useIntervention();
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
@@ -77,6 +77,9 @@ const ProductDetail = () => {
   const productPatterns = isTaskProduct ? getProductPatterns(product) : [];
   const patternAttrs = (pattern, aoiId) =>
     productPatterns.includes(pattern) ? { 'data-aoi-id': aoiId, 'data-pattern-type': pattern } : {};
+  const marker = (pattern) => (productPatterns.includes(pattern)
+    ? <PatternMarker pattern={pattern} placement={`detail-${product.id}`} />
+    : null);
 
   const logTaskAddToCart = () => {
     if (!isTaskProduct) return;
@@ -88,6 +91,9 @@ const ProductDetail = () => {
       product_id: product.id,
       source: 'product_detail',
     });
+    // Details were read, so no "without reading" trigger; this delivers any
+    // tactic on the page not yet shown (adaptive equal-dose fallback).
+    checkAddWithoutRead('T1', null);
   };
 
   const handleAddToCart = () => {
@@ -218,6 +224,7 @@ const ProductDetail = () => {
                     TechBuy's Favourite
                   </span>
                 )}
+                {marker('social_proof_badge')}
               </div>
             )}
 
@@ -252,28 +259,31 @@ const ProductDetail = () => {
                     <span className="text-error font-medium">({discount}% off)</span>
                   </span>
                 )}
+                {marker('discount_framing')}
               </div>
               <p className="text-xs text-textMuted">Inclusive of all taxes</p>
             </div>
 
             {showUrgencyTimer && (
-              <div
-                className="mb-5 bg-highlightSoft border border-[#FCD34D] rounded-lg px-4 py-3 text-sm font-medium text-[#92400E]"
-                {...patternAttrs('false_urgency', `dp-urgency-detail-${product.id}`)}
-              >
-                Selling fast. Offer expires in {String(Math.floor(urgencyTimer / 60)).padStart(2, '0')}:
-                {String(urgencyTimer % 60).padStart(2, '0')}
+              <div className="mb-5 flex items-center gap-2">
+                <div
+                  className="flex-1 bg-highlightSoft border border-[#FCD34D] rounded-lg px-4 py-3 text-sm font-medium text-[#92400E]"
+                  {...patternAttrs('false_urgency', `dp-urgency-detail-${product.id}`)}
+                >
+                  Selling fast. Offer expires in {String(Math.floor(urgencyTimer / 60)).padStart(2, '0')}:
+                  {String(urgencyTimer % 60).padStart(2, '0')}
+                </div>
+                {marker('false_urgency')}
               </div>
             )}
 
-            {productPatterns.length > 0 && (
-              <StaticIntervention
-                taskId="T1"
-                patterns={productPatterns}
-                placement={`detail-${product.id}`}
-                className="mb-5"
-              />
-            )}
+            <TacticPanel
+              taskId="T1"
+              patterns={productPatterns}
+              placement={`detail-${product.id}`}
+              numbered
+              className="mb-5"
+            />
 
             {/* Delivery */}
             <div className="mb-5 text-sm">
@@ -352,8 +362,11 @@ const ProductDetail = () => {
               {!inStock ? (
                 <span className="text-error font-medium">Out of Stock</span>
               ) : lowStock ? (
-                <span className="text-warning font-medium" {...patternAttrs('scarcity', `dp-scarcity-detail-${product.id}`)}>
-                  Only {product.stock} left in stock – order soon.
+                <span className="inline-flex items-center gap-2">
+                  <span className="text-warning font-medium" {...patternAttrs('scarcity', `dp-scarcity-detail-${product.id}`)}>
+                    Only {product.stock} left in stock – order soon.
+                  </span>
+                  {marker('scarcity')}
                 </span>
               ) : (
                 <span className="text-success font-medium">In Stock</span>

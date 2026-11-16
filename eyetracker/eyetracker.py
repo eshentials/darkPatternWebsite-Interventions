@@ -55,6 +55,7 @@ GAZEPOINT_HOST = os.environ.get("GAZEPOINT_HOST", "127.0.0.1")
 GAZEPOINT_PORT = int(os.environ.get("GAZEPOINT_PORT", "4242"))
 BASELINE_DURATION = 30.0   # seconds — pupil baseline collection
 WINDOW_DURATION = 5.0      # seconds — sliding window for cognitive load
+SACCADE_MIN_JUMP = 0.01    # fixation-point jump (fraction of screen) counted as a saccade
 RECV_BUFFER_SIZE = 4096
 
 # Cognitive load weights
@@ -608,6 +609,23 @@ class EyeTrackerProcessor:
         avg_gaze_x = float(np.mean([x for x, y in window_gaze])) if window_gaze else 0.5
         avg_gaze_y = float(np.mean([y for x, y in window_gaze])) if window_gaze else 0.5
 
+        # ── Saccade / spatial metrics (logged only; NOT part of the load score) ──
+        # Stuyven et al. (2000): cognitive load changes saccadic behaviour.
+        # Array (2026): low vs high load during online shopping differs mainly
+        # in the spatial spread of gaze. A jump of the fixation point between
+        # consecutive samples marks a saccade (GP3 reports fixation centroids).
+        jumps = [
+            float(np.hypot(x2 - x1, y2 - y1))
+            for (x1, y1), (x2, y2) in zip(window_gaze, window_gaze[1:])
+        ]
+        saccades = [j for j in jumps if j > SACCADE_MIN_JUMP]
+        saccade_rate = len(saccades) / WINDOW_DURATION
+        mean_saccade_amplitude = float(np.mean(saccades)) if saccades else 0.0
+        gaze_dispersion = (
+            float(np.sqrt(np.var([x for x, _ in window_gaze]) + np.var([y for _, y in window_gaze])))
+            if len(window_gaze) > 1 else 0.0
+        )
+
         # ── Blink metrics ────────────────────
         window_blinks = [t for t in self.blinks if t >= window_start]
         blink_rate = len(window_blinks) / (WINDOW_DURATION / 60.0)
@@ -662,6 +680,9 @@ class EyeTrackerProcessor:
                 "gaze_x": round(avg_gaze_x, 4),
                 "gaze_y": round(avg_gaze_y, 4),
                 "blink_rate_per_min": round(blink_rate, 1),
+                "saccade_rate_per_s": round(saccade_rate, 3),
+                "mean_saccade_amplitude": round(mean_saccade_amplitude, 4),
+                "gaze_dispersion": round(gaze_dispersion, 4),
                 "cognitive_load_score": cognitive_load,
                 "cognitive_load_level": level,
                 "cognitive_load_elevated": elevated,
@@ -682,6 +703,9 @@ class EyeTrackerProcessor:
             "aoi_hits": aoi_hits,
             "sequence": self.current_sequence,
             "epoch_ms": entry["epoch_ms"],
+            "saccade_rate_per_s": round(saccade_rate, 3),
+            "mean_saccade_amplitude": round(mean_saccade_amplitude, 4),
+            "gaze_dispersion": round(gaze_dispersion, 4),
         })
 
     def get_interpretation(self, level, score, elevated):

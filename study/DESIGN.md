@@ -6,7 +6,7 @@ Everyone does all three sites in the same order. Only Phase 2 differs between ar
 
 | Phase | Site (repo · port) | Interventions | Role | ~Time |
 |---|---|---|---|---|
-| 0 Setup | Session runner · 5180 | — | Consent, hBand on, eye-tracker calibration, 60 s rest (first 30 s = pupil baseline; whole rest = heart-rate baseline), 60 s mental arithmetic → per-person load reference | 8 min |
+| 0 Setup | Session runner · 5180 | — | Consent, hBand on, eye-tracker calibration, 60 s rest (first 30 s = pupil baseline; whole rest = heart-rate baseline), 60 s mental arithmetic (count back by 17) → per-person load reference | 8 min |
 | 1 Baseline | PaperNook / bags (`c2-darkpatterns` · 5181) | Off for everyone | Baseline susceptibility: covariate and moderator | 10 min |
 | 2 Aided | TechBuy / laptops (`darkPatternWebsite-Interventions` · 5182) | None / Static / Adaptive, randomized | The manipulation | 12 min |
 | 3 Transfer | NutriNova / protein (`c3-nodarkpatterns` · 5183) | Off for everyone | Primary outcome: independent resistance | 12 min |

@@ -1,174 +1,298 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { useIntervention } from '../context/InterventionContext';
-import { patternInfoLines } from '../data/interventionConfig';
+import { ASSISTANT_NAME, PATTERN_INFO, TIME_THRESHOLDS, patternInfoLines } from '../data/interventionConfig';
 
 /*
- * All intervention UI shares one visual style (same colours, size and type) so
- * that arms differ in content timing only, and so that pupil-size changes are
- * not driven by differently bright boxes. The temporal gate uses a light
- * overlay for the same reason.
+ * All assistant UI shares one look in every arm: a white card with an indigo
+ * "Shopping Check" header — visibly separate from the shop's blue, at the same
+ * brightness everywhere (pupil size reacts to brightness).
  *
- * Every line carries data-aoi-id / data-intervention-type / data-pattern-type
- * so AoiTracker can log where it is for the gaze analysis.
+ * Every message line carries data-aoi-id / data-intervention-type /
+ * data-pattern-type so AoiTracker can log where it is for the gaze analysis.
  */
 
-const BOX_CLASS = 'rounded-lg border border-borderSoft bg-accentLight p-3 text-sm text-primary';
+const INDIGO = '#3730A3';
 
-const InfoIcon = () => (
-  <svg className="w-4 h-4 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-      d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+const ShieldIcon = ({ color = INDIGO }) => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" />
+    <path d="M9 12l2 2 4-4" />
   </svg>
 );
 
-const InfoLines = ({ lines, layer, taskId, placement }) => (
-  <ul className="space-y-1.5">
-    {lines.map(({ pattern, text }) => (
-      <li
-        key={pattern}
-        className="flex items-start gap-2"
-        data-aoi-id={`intervention-${layer}-${taskId}-${pattern}${placement ? `-${placement}` : ''}`}
-        data-intervention-type={layer}
-        data-pattern-type={pattern}
-      >
-        <InfoIcon />
-        <span>{text}</span>
-      </li>
-    ))}
-  </ul>
+const CheckIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#047857" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M5 12l5 5 9-10" />
+  </svg>
 );
 
-const useLogShownOnce = (taskId, layer, patterns, placement) => {
-  const { logIntervention } = useIntervention();
-  const logged = useRef(false);
-  const key = patterns.join(',');
-  useEffect(() => {
-    if (logged.current || patterns.length === 0) return;
-    logged.current = true;
-    logIntervention(taskId, layer, 'shown', {
-      trigger_reason: 'page_load',
-      pattern_types: patterns,
-      placement: placement ?? null,
-    });
-  }, [taskId, layer, key, placement, logIntervention]); // eslint-disable-line react-hooks/exhaustive-deps
+/** Numbered circle that ties a product-page element to its message line. */
+const MarkerDot = ({ number }) => (
+  <span
+    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+    style={{ background: INDIGO }}
+  >
+    {number}
+  </span>
+);
+
+/** Logs pointer dwell on a message (engagement measure, every arm). */
+const useHoverLog = (taskId, layer, patterns) => {
+  const { logMessageHover } = useIntervention();
+  const enteredAt = useRef(null);
+  return {
+    onMouseEnter: () => { enteredAt.current = performance.now(); },
+    onMouseLeave: () => {
+      if (enteredAt.current == null) return;
+      logMessageHover(taskId, layer, patterns, performance.now() - enteredAt.current);
+      enteredAt.current = null;
+    },
+  };
 };
 
-// ── Static banner ─────────────────────────────────────────────────────────────
-// Rendered for everyone in the static and adaptive arms, at a fixed point.
-export const StaticIntervention = ({ taskId, patterns, placement, className = 'my-2' }) => {
-  const { canShow } = useIntervention();
-  const visible = canShow('static');
-  const lines = patternInfoLines(patterns ?? []);
-  useLogShownOnce(taskId, 'static', visible ? lines.map((l) => l.pattern) : [], placement);
+const MessageLines = ({ lines, layer, taskId, placement, numbered }) => (
+  <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
+    {lines.map((line) => (
+      <li
+        key={line.pattern}
+        className="flex gap-2.5"
+        data-aoi-id={`intervention-${layer}-${taskId}-${line.pattern}${placement ? `-${placement}` : ''}`}
+        data-intervention-type={layer}
+        data-pattern-type={line.pattern}
+      >
+        {numbered && line.marker ? <MarkerDot number={line.marker} /> : null}
+        <div className="flex flex-col gap-0.5 text-xs leading-snug text-slate-700">
+          <span><strong className="text-[13px] text-slate-900">{line.name}.</strong> {line.how}</span>
+          <span className="font-semibold" style={{ color: INDIGO }}>{line.rule}</span>
+        </div>
+      </li>
+    ))}
+  </ol>
+);
 
-  if (!visible || lines.length === 0) return null;
+/** The assistant card used by every message. */
+export const AssistantCard = ({
+  taskId, layer, lines, framing, placement, numbered = false, onDismiss, title, className = '',
+}) => {
+  const hover = useHoverLog(taskId, layer, lines.map((l) => l.pattern));
   return (
-    <div className={`${BOX_CLASS} ${className}`} data-intervention-slot="static">
-      <InfoLines lines={lines} layer="static" taskId={taskId} placement={placement} />
-    </div>
-  );
-};
-
-// ── Highlight ─────────────────────────────────────────────────────────────────
-// Inline note placed next to a key choice (e.g. the decline button).
-export const HighlightIntervention = ({ taskId, pattern, placement }) => {
-  const { canShow } = useIntervention();
-  const visible = canShow('highlight');
-  const lines = patternInfoLines([pattern]);
-  useLogShownOnce(taskId, 'highlight', visible ? lines.map((l) => l.pattern) : [], placement);
-
-  if (!visible || lines.length === 0) return null;
-  return (
-    <div className={`${BOX_CLASS} mt-1`}>
-      <InfoLines lines={lines} layer="highlight" taskId={taskId} placement={placement} />
-    </div>
-  );
-};
-
-// ── Adaptive prompt ───────────────────────────────────────────────────────────
-// Same information as the static banner, prefixed with what the participant
-// just did, shown at the moment it happened.
-export const AdaptivePrompt = ({ taskId, intervention, onDismiss, framingOnly = false }) => {
-  if (!intervention) return null;
-  return (
-    <div
-      className={`${BOX_CLASS} relative`}
-      data-aoi-id={`intervention-adaptive-${taskId}`}
-      data-intervention-type="adaptive"
-      data-pattern-type={intervention.lines.map((l) => l.pattern).join(' ')}
+    <aside
+      aria-label={ASSISTANT_NAME}
+      className={`overflow-hidden rounded-xl border bg-white shadow-sm ${className}`}
+      style={{ borderColor: '#C7D2FE' }}
+      data-aoi-id={`intervention-${layer}-${taskId}${placement ? `-${placement}` : ''}`}
+      data-intervention-type={layer}
+      data-pattern-type={lines.map((l) => l.pattern).join(' ')}
+      {...hover}
     >
-      {onDismiss && (
+      <div className="flex items-center gap-2 border-b px-3 py-2" style={{ background: '#EEF2FF', borderColor: '#C7D2FE' }}>
+        <ShieldIcon />
+        <span className="text-xs font-bold" style={{ color: INDIGO }}>
+          {ASSISTANT_NAME}{title ? ` · ${title}` : ''}
+        </span>
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={() => onDismiss('dismissed')}
+            className="ml-auto text-lg leading-none text-slate-500 hover:text-slate-800"
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+        )}
+      </div>
+      <div className="flex flex-col gap-2.5 px-3 py-2.5">
+        {framing && <p className="m-0 text-[13px] font-semibold text-slate-900">{framing}</p>}
+        <MessageLines lines={lines} layer={layer} taskId={taskId} placement={placement} numbered={numbered} />
+      </div>
+    </aside>
+  );
+};
+
+/**
+ * Declares the tactics on a page (every arm) and, in the STATIC arm, shows
+ * their messages at page load. Adaptive and none arms render nothing here.
+ */
+export const TacticPanel = ({ taskId, patterns, placement, numbered = false, className = '' }) => {
+  const { arm, registerPagePatterns, unregisterPagePatterns, deliverStatic } = useIntervention();
+  const id = useId();
+  const key = [...patterns].sort().join(',');
+
+  useEffect(() => {
+    registerPagePatterns(id, patterns);
+    return () => unregisterPagePatterns(id);
+  }, [id, key, registerPagePatterns, unregisterPagePatterns]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (arm === 'static' && patterns.length > 0) deliverStatic(taskId, patterns, placement);
+  }, [arm, key, taskId, placement, deliverStatic]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (arm !== 'static' || patterns.length === 0) return null;
+  return (
+    <AssistantCard
+      taskId={taskId}
+      layer="static"
+      lines={patternInfoLines(patterns)}
+      placement={placement}
+      numbered={numbered}
+      className={className}
+    />
+  );
+};
+
+/**
+ * Numbered marker beside a dark-pattern element on product pages. Appears in
+ * the aided arms once that tactic's message has been delivered on this page.
+ */
+export const PatternMarker = ({ pattern, placement }) => {
+  const { aided, isDelivered } = useIntervention();
+  const number = PATTERN_INFO[pattern]?.marker;
+  if (!aided || !number || !isDelivered(pattern)) return null;
+  return (
+    <span
+      data-aoi-id={`intervention-marker-${pattern}${placement ? `-${placement}` : ''}`}
+      data-intervention-type="marker"
+      data-pattern-type={pattern}
+    >
+      <MarkerDot number={number} />
+    </span>
+  );
+};
+
+/** Short positive feedback after a resisting action (adaptive arm). */
+const FeedbackCard = ({ feedback, onDismiss }) => {
+  const hover = useHoverLog(feedback.taskId, 'feedback', [feedback.pattern]);
+  return (
+    <aside
+      aria-label={ASSISTANT_NAME}
+      className="overflow-hidden rounded-xl border bg-white shadow-lg"
+      style={{ borderColor: '#A7F3D0' }}
+      data-aoi-id="intervention-feedback"
+      data-intervention-type="feedback"
+      data-pattern-type={feedback.pattern}
+      {...hover}
+    >
+      <div className="flex items-center gap-2 border-b px-3 py-2" style={{ background: '#ECFDF5', borderColor: '#A7F3D0' }}>
+        <CheckIcon />
+        <span className="text-xs font-bold text-emerald-700">{ASSISTANT_NAME}</span>
         <button
+          type="button"
           onClick={() => onDismiss('dismissed')}
-          className="absolute top-1.5 right-2.5 text-textMuted hover:text-primary text-lg leading-none"
+          className="ml-auto text-lg leading-none text-slate-500 hover:text-slate-800"
           aria-label="Dismiss"
         >
           ×
         </button>
-      )}
-      <p className={`font-semibold pr-6 ${framingOnly ? '' : 'mb-1.5'}`}>{intervention.framing}</p>
-      {!framingOnly && <InfoLines lines={intervention.lines} layer="adaptive" taskId={taskId} />}
+      </div>
+      <p className="m-0 px-3 py-2.5 text-xs leading-snug text-slate-700">
+        <strong className="text-slate-900">{feedback.framing}</strong> Rule: {feedback.rule}
+      </p>
+    </aside>
+  );
+};
+
+/** Self-check at a decision click (both aided arms). Continue is never locked. */
+const SelfCheck = ({ gate, adaptivePrompt, onClose }) => {
+  const [ticks, setTicks] = useState({});
+  const toggle = (id) => setTicks((prev) => ({ ...prev, [id]: !prev[id] }));
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white/80 px-4" data-intervention-slot="selfcheck">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${ASSISTANT_NAME} ${gate.check.title}`}
+        className="w-full max-w-md overflow-hidden rounded-xl border bg-white shadow-lg"
+        style={{ borderColor: '#C7D2FE' }}
+        data-aoi-id={`intervention-selfcheck-${gate.taskId}`}
+        data-intervention-type="selfcheck"
+        data-pattern-type={gate.check.items.map((i) => i.pattern).join(' ')}
+      >
+        <div className="flex items-center gap-2 border-b px-4 py-2.5" style={{ background: '#EEF2FF', borderColor: '#C7D2FE' }}>
+          <ShieldIcon />
+          <span className="text-xs font-bold" style={{ color: INDIGO }}>{ASSISTANT_NAME} · {gate.check.title}</span>
+        </div>
+        <div className="flex flex-col gap-3 px-4 py-4">
+          {adaptivePrompt && (
+            <div className="rounded-lg border px-3 py-2.5" style={{ borderColor: '#E0E7FF' }}>
+              <p className="m-0 mb-2 text-[13px] font-semibold text-slate-900">{adaptivePrompt.framing}</p>
+              <MessageLines lines={adaptivePrompt.lines} layer="adaptive" taskId={gate.taskId} placement="selfcheck" />
+            </div>
+          )}
+          {gate.check.items.map((item) => (
+            <label key={item.id} className="flex items-start gap-2.5 text-[13px] text-slate-900">
+              <input
+                type="checkbox"
+                checked={Boolean(ticks[item.id])}
+                onChange={() => toggle(item.id)}
+                className="mt-0.5 h-[18px] w-[18px] shrink-0"
+                style={{ accentColor: INDIGO }}
+              />
+              <span>{item.label}</span>
+            </label>
+          ))}
+          <div className="mt-1 flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => onClose('continue', ticks)}
+              className="flex-1 rounded-lg bg-primary py-3 text-sm font-semibold text-white hover:bg-primaryHover"
+            >
+              Continue
+            </button>
+            <button
+              type="button"
+              onClick={() => onClose('go_back', ticks)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-600 hover:bg-slate-50"
+            >
+              Go back
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };
 
-// Back-compat alias for older imports.
-export const PersonalizedIntervention = AdaptivePrompt;
-
-// ── Temporal review gate ──────────────────────────────────────────────────────
-// Holds a decision for 3 seconds and repeats the pattern information. In the
-// adaptive arm, a contingent prompt triggered by the same click is shown inside
-// the gate so it is seen before the participant continues. Inside the gate only
-// its "you just did X" sentence is shown: the gate already lists the same
-// information, so the arms see identical information and differ in framing.
-export const TemporalIntervention = ({ taskId, intervention, adaptivePrompt, onDismiss }) => {
-  const [countdown, setCountdown] = useState(3);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) { clearInterval(timer); return 0; }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
+/**
+ * Renders the adaptive prompts, feedback and the self-check. Mounted once in
+ * App. Prompts sit in a fixed tray at the bottom so they never move page
+ * content or the button under the cursor; a prompt whose step has the
+ * self-check open is shown inside the self-check instead.
+ */
+export const AdaptivePromptTray = () => {
+  const { activeInterventions, dismissIntervention, closeSelfCheck } = useIntervention();
+  const entries = Object.entries(activeInterventions);
+  const gate = entries.find(([, v]) => v.layer === 'selfcheck')?.[1];
+  const prompts = entries.filter(([, v]) => v.layer === 'adaptive' && !(gate && gate.taskId === v.taskId));
+  const feedback = activeInterventions.feedback;
 
   return (
-    <div
-      className="fixed inset-0 bg-white/80 z-[60] flex items-center justify-center px-4"
-      data-intervention-slot="temporal"
-    >
-      <div
-        className="card-premium p-6 max-w-md w-full"
-        data-aoi-id={`intervention-temporal-${taskId}`}
-        data-intervention-type="temporal"
-        data-pattern-type={(intervention?.lines ?? []).map((l) => l.pattern).join(' ')}
-      >
-        <h3 className="text-lg font-semibold text-textMain mb-3">Before you continue</h3>
-        {adaptivePrompt && <AdaptivePrompt taskId={taskId} intervention={adaptivePrompt} framingOnly />}
-        <div className={`${BOX_CLASS} mb-5`}>
-          <InfoLines lines={intervention?.lines ?? []} layer="temporal" taskId={taskId} />
+    <>
+      {(prompts.length > 0 || feedback) && (
+        <div className="fixed bottom-4 left-1/2 z-[55] w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 space-y-2">
+          {prompts.map(([key, value]) => (
+            <div key={key} className="rounded-xl bg-white shadow-lg">
+              <AssistantCard
+                taskId={value.taskId}
+                layer="adaptive"
+                lines={value.lines}
+                framing={value.framing}
+                numbered={value.taskId === 'T1'}
+                onDismiss={(result) => dismissIntervention(key, result)}
+              />
+            </div>
+          ))}
+          {feedback && <FeedbackCard feedback={feedback} onDismiss={(r) => dismissIntervention('feedback', r)} />}
         </div>
-        <button
-          onClick={() => onDismiss('followed')}
-          disabled={countdown > 0}
-          className={`w-full py-3 rounded-lg font-semibold transition ${
-            countdown > 0
-              ? 'bg-bgAlt text-textMuted cursor-wait'
-              : 'bg-primary text-white hover:bg-primaryHover'
-          }`}
-        >
-          {countdown > 0 ? `Please wait (${countdown}s)` : 'Continue'}
-        </button>
-        <button
-          onClick={() => onDismiss('dismissed')}
-          className="mt-3 w-full text-textMuted hover:text-primary text-sm"
-        >
-          Go back and change
-        </button>
-      </div>
-    </div>
+      )}
+      {gate && (
+        <SelfCheck
+          key={gate.shownAt}
+          gate={gate}
+          adaptivePrompt={activeInterventions[`${gate.taskId}-adaptive`]}
+          onClose={(result, ticks) => closeSelfCheck(gate.taskId, result, ticks)}
+        />
+      )}
+    </>
   );
 };
 
@@ -186,32 +310,17 @@ export const useHoverDwell = (onDwell, ms) => {
   };
 };
 
-// ── Static slot for the membership-cancellation pages ─────────────────────────
-export const ObstructionInterventions = ({ placement }) => (
-  <StaticIntervention taskId="T4" patterns={['obstruction']} placement={placement} className="mb-4" />
-);
-
-// ── Adaptive prompt tray ──────────────────────────────────────────────────────
-// All adaptive prompts appear here, fixed at the bottom of the screen, so they
-// never push page content (or the button under the cursor) out of place.
-// A prompt whose task currently has the review gate open is shown inside the
-// gate instead.
-export const AdaptivePromptTray = () => {
-  const { activeInterventions, dismissIntervention } = useIntervention();
-  const prompts = Object.entries(activeInterventions)
-    .filter(([, value]) => value.layer === 'adaptive' && !activeInterventions[`${value.taskId}-temporal`]);
-  if (prompts.length === 0) return null;
-  return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[55] w-[min(36rem,calc(100vw-2rem))] space-y-2">
-      {prompts.map(([key, value]) => (
-        <div key={key} className="bg-white rounded-lg shadow-lg">
-          <AdaptivePrompt
-            taskId={value.taskId}
-            intervention={value}
-            onDismiss={(result) => dismissIntervention(key, result)}
-          />
-        </div>
-      ))}
-    </div>
-  );
+/**
+ * Cancellation decision pages: static message at load; adaptive message on a
+ * hover over "Pause", or after a fixed time on the page if no hover happened
+ * (equal-dose fallback).
+ */
+export const ObstructionInterventions = ({ placement }) => {
+  const { arm, deliverFallback } = useIntervention();
+  useEffect(() => {
+    if (arm !== 'adaptive') return undefined;
+    const t = setTimeout(() => deliverFallback('T4', 'time_on_page'), TIME_THRESHOLDS.T4.fallbackAfterMs);
+    return () => clearTimeout(t);
+  }, [arm, deliverFallback]);
+  return <TacticPanel taskId="T4" patterns={['obstruction']} placement={placement} className="mb-4" />;
 };

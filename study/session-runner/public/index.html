@@ -52,7 +52,7 @@
         </li>
         <li>
           <button id="btn-arith" disabled>Start 60 s mental arithmetic</button>
-          <span class="hint">Serial subtraction by 7, typed answers.</span>
+          <span class="hint">Serial subtraction by 17 (Krejtz et al., 2018), typed answers.</span>
           <span id="arith-done" class="badge muted">pending</span>
         </li>
         <li>
@@ -90,9 +90,13 @@
 
   <div id="screen-arith" class="screen hidden">
     <div class="arith">
-      <p class="arith-instr">Count backwards from <strong id="arith-start-n"></strong> in steps of 7.<br />Type each answer and press Enter. Keep going until the screen changes.</p>
+      <p class="arith-instr">Count backwards from <strong id="arith-start-n"></strong> in steps of <strong id="arith-step"></strong>.<br />Type each answer and press Enter. Keep going until the screen changes.</p>
       <input id="arith-input" inputmode="numeric" autocomplete="off" />
     </div>
+  </div>
+
+  <div id="screen-site-ratings" class="screen scroll hidden">
+    <form id="site-ratings" class="q"></form>
   </div>
 
   <div id="screen-questionnaire" class="screen scroll hidden">

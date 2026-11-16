@@ -139,6 +139,10 @@ const round4 = (n) => Math.round(n * 10000) / 10000;
  * Collects every element tagged with data-aoi-id that is at least partly in the
  * viewport. Dark-pattern elements carry data-pattern-type; intervention elements
  * carry data-intervention-type (and data-pattern-type for the pattern they address).
+ * The two buttons of a binary dark-pattern decision carry data-option-role
+ * ("manipulative" = the prepotent option the design pushes, "resistant" = the
+ * alternative), so gaze can show which one captured attention first
+ * (prepotent-response inhibition; Stuyven et al., 2000).
  */
 export const collectAois = () => {
   const nodes = document.querySelectorAll('[data-aoi-id]');
@@ -152,7 +156,10 @@ export const collectAois = () => {
     const screenRect = toScreenFractions(rect);
     aois.push({
       id: node.dataset.aoiId,
-      kind: node.dataset.interventionType ? 'intervention' : node.dataset.patternType ? 'pattern' : 'other',
+      kind: node.dataset.interventionType ? 'intervention'
+        : node.dataset.patternType ? 'pattern'
+          : node.dataset.optionRole ? 'option' : 'other',
+      option_role: node.dataset.optionRole ?? null,
       pattern_type: node.dataset.patternType ?? null,
       intervention_type: node.dataset.interventionType ?? null,
       x: round4(screenRect.x),

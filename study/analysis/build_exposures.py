@@ -158,6 +158,8 @@ def phase_windows(session_log: pd.DataFrame) -> dict:
     windows = {}
     if "rest_start" in t and "rest_end" in t:
         windows["rest"] = (t["rest_start"], t["rest_end"])
+    if "arith_start" in t and "arith_end" in t:
+        windows["arith"] = (t["arith_start"], t["arith_end"])
     for phase in (1, 2, 3):
         if f"phase{phase}_start" in t and f"phase{phase}_end" in t:
             windows[phase] = (t[f"phase{phase}_start"], t[f"phase{phase}_end"])
@@ -182,6 +184,88 @@ def load_heart_rate(pid: str, offset_ms: float) -> pd.DataFrame:
     return hr.sort_values("epoch_ms").reset_index(drop=True)
 
 
+# ── Pupil (Krejtz et al., 2018) ──────────────────────────────────────────────
+# Low-pass Butterworth filter on the raw pupil signal, then express it relative
+# to a whole neutral period (the Phase 0 rest) rather than a 2-s pre-stimulus
+# window: their inter-trial baseline (BCPD) discriminated load better (η² .16 vs .07).
+PUPIL_CUTOFF_HZ = 4.0
+
+
+def load_pupil(pid: str, offset_ms: float) -> pd.DataFrame:
+    files = sorted(glob.glob(str(REPO / "eyetracker" / "raw" / f"{pid}_*.csv")))
+    if not files:
+        return pd.DataFrame(columns=["epoch_ms", "pupil_mm"])
+    raw = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+    raw = raw[raw["marker"].isna()].copy()
+    for col in ("epoch_ms", "lpmm", "rpmm", "lpmmv", "rpmmv"):
+        raw[col] = pd.to_numeric(raw.get(col), errors="coerce")
+    left = raw["lpmm"].where(raw["lpmmv"] == 1)
+    right = raw["rpmm"].where(raw["rpmmv"] == 1)
+    raw["pupil_mm"] = pd.concat([left, right], axis=1).mean(axis=1)
+    raw = raw.dropna(subset=["epoch_ms"]).sort_values("epoch_ms")
+    raw["epoch_ms"] = raw["epoch_ms"] - offset_ms
+    # Blinks / invalid samples: interpolate short gaps (≤ 250 ms) before filtering.
+    series = raw.set_index(pd.to_datetime(raw["epoch_ms"], unit="ms"))["pupil_mm"]
+    series = series.interpolate(method="time", limit_area="inside", limit=15)
+    valid = series.dropna()
+    if len(valid) > 30:
+        from scipy.signal import butter, filtfilt
+        fs = 1000.0 / np.median(np.diff(raw["epoch_ms"].to_numpy())) if len(raw) > 1 else 60.0
+        b, a = butter(2, min(PUPIL_CUTOFF_HZ / (fs / 2), 0.99))
+        series.loc[valid.index] = filtfilt(b, a, valid.to_numpy())
+    return pd.DataFrame({"epoch_ms": raw["epoch_ms"].to_numpy(), "pupil_mm": series.to_numpy()})
+
+
+def mean_in(df: pd.DataFrame, column: str, t_from: float, t_to: float) -> float:
+    if df.empty or pd.isna(t_from) or pd.isna(t_to):
+        return np.nan
+    sel = df[(df["epoch_ms"] >= t_from) & (df["epoch_ms"] < t_to)][column]
+    return float(sel.mean()) if sel.notna().any() else np.nan
+
+
+def pct_vs(value: float, baseline: float) -> float:
+    return 100 * (value - baseline) / baseline if baseline and not np.isnan(baseline) else np.nan
+
+
+# ── Prepotent option (Stuyven et al., 2000) ──────────────────────────────────
+# Resisting a dark pattern means inhibiting the response the design makes
+# prepotent (the big "Yes, add" / "Pause instead" button). On each binary
+# decision page: which option did the eyes reach first, and how long until the
+# resisting option was looked at at all?
+DECISION_PAGES = {
+    "confirmshaming": {"manipulative": "option-upsell-accept", "resistant": "dp-confirmshaming-decline"},
+    "obstruction": {"manipulative": "dp-obstruction-pause-account", "resistant": "option-retention-delete"},
+}
+
+
+def first_option_look(fixations: pd.DataFrame, snapshots: pd.DataFrame, pattern: str,
+                      t_from: float, t_to: float) -> tuple:
+    ids = DECISION_PAGES[pattern]
+    if fixations.empty or snapshots.empty:
+        return (None, np.nan)
+    snaps = snapshots[(snapshots["epoch_ms"] >= t_from) & (snapshots["epoch_ms"] <= t_to)].sort_values("epoch_ms")
+    shown = snaps[snaps["aois"].apply(lambda a: isinstance(a, list) and any(x.get("id") == ids["resistant"] for x in a))]
+    if shown.empty:
+        return (None, np.nan)
+    t0 = shown["epoch_ms"].iloc[0]
+    times = snaps["epoch_ms"].to_numpy()
+    first_role, resistant_at = None, np.nan
+    fx = fixations[(fixations["onset_ms"] >= t0) & (fixations["onset_ms"] <= t_to)].sort_values("onset_ms")
+    for _, f in fx.iterrows():
+        idx = np.searchsorted(times, f["onset_ms"], side="right") - 1
+        if idx < 0:
+            continue
+        for aoi in snaps.iloc[idx]["aois"] or []:
+            role = next((r for r, i in ids.items() if aoi.get("id") == i), None)
+            if role and aoi["x"] <= f["x"] <= aoi["x"] + aoi["width"] and aoi["y"] <= f["y"] <= aoi["y"] + aoi["height"]:
+                first_role = first_role or role
+                if role == "resistant" and np.isnan(resistant_at):
+                    resistant_at = (f["onset_ms"] - t0) / 1000
+        if first_role and not np.isnan(resistant_at):
+            break
+    return (first_role, resistant_at)
+
+
 def rmssd(rr: pd.Series) -> float:
     rr = rr.dropna()
     if len(rr) < 10:
@@ -199,15 +283,17 @@ def hr_mean(hr: pd.DataFrame, t_from: float, t_to: float) -> float:
 def load_fixations(pid: str, offset_ms: float) -> pd.DataFrame:
     files = sorted(glob.glob(str(REPO / "eyetracker" / "raw" / f"{pid}_*.csv")))
     if not files:
-        return pd.DataFrame(columns=["epoch_ms", "x", "y", "dur_ms"])
+        return pd.DataFrame(columns=["onset_ms", "epoch_ms", "x", "y", "dur_ms"])
     raw = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
     raw = raw[(raw["marker"].isna()) & (pd.to_numeric(raw["fpogv"], errors="coerce") == 1)]
     raw = raw.dropna(subset=["fpogid"])
     # One row per fixation: the last sample of each FPOGID carries its full duration.
     fix = raw.groupby("fpogid").agg(
-        epoch_ms=("epoch_ms", "last"), x=("fpogx", "last"), y=("fpogy", "last"), dur_s=("fpogd", "last"))
+        onset_ms=("epoch_ms", "first"), epoch_ms=("epoch_ms", "last"),
+        x=("fpogx", "last"), y=("fpogy", "last"), dur_s=("fpogd", "last"))
     fix["dur_ms"] = pd.to_numeric(fix["dur_s"], errors="coerce") * 1000
     fix["epoch_ms"] = pd.to_numeric(fix["epoch_ms"], errors="coerce") - offset_ms  # onto the browser/node clock
+    fix["onset_ms"] = pd.to_numeric(fix["onset_ms"], errors="coerce") - offset_ms
     return fix[fix["dur_ms"] >= FIXATION_MIN_MS].reset_index(drop=True)
 
 
@@ -358,6 +444,47 @@ def load_around(windows: pd.DataFrame, t: float, before: bool, span_ms: float = 
     return float(sel["load"].mean()) if not sel.empty else np.nan
 
 
+TLX_KEYS = ["tlx_mental", "tlx_physical", "tlx_temporal", "tlx_performance", "tlx_effort", "tlx_frustration"]
+
+
+def load_site_ratings(pid: str) -> dict:
+    """{phase: {'tlx': raw TLX mean, 'satisfaction': 1–7}} from the runner's per-site ratings."""
+    path = STUDY / "sessions" / pid / "site_ratings.json"
+    if not path.exists():
+        return {}
+    out = {}
+    for r in json.load(open(path)):
+        values = [float(r[k]) for k in TLX_KEYS if r.get(k) not in (None, "")]
+        out[int(r["phase"])] = {
+            "tlx": float(np.mean(values)) if values else np.nan,
+            "satisfaction": float(r["satisfaction"]) if r.get("satisfaction") else np.nan,
+        }
+    return out
+
+
+def task_times(pev: pd.DataFrame) -> dict:
+    """Seconds from Start Task to End Task, per site and task (Task{k}_Time_P{n}_s)."""
+    out = {}
+    markers = pev[pev["event_type"] == "task_marker"]
+    for phase in (1, 2, 3):
+        m = markers[markers["study_phase"] == phase]
+        for k in (1, 2, 3):
+            start = m[(m["outcome_type"] == "start") & (m["element_id"] == f"task{k}")]["epoch_ms"]
+            end = m[(m["outcome_type"] == "end") & (m["element_id"] == f"task{k}")]["epoch_ms"]
+            out[f"Task{k}_Time_P{phase}_s"] = (end.iloc[-1] - start.iloc[0]) / 1000 \
+                if not start.empty and not end.empty else np.nan
+    return out
+
+
+def eye_window_features(session_log: pd.DataFrame) -> pd.DataFrame:
+    cols = ["epoch_ms", "saccade_rate_per_s", "mean_saccade_amplitude", "gaze_dispersion"]
+    if session_log.empty or not {"event_type", "data"} <= set(session_log.columns):
+        return pd.DataFrame(columns=cols)
+    rows = [d for d in session_log[session_log["event_type"] == "eye_window_processed"]["data"]
+            if isinstance(d, dict) and d.get("epoch_ms") is not None]
+    return pd.DataFrame(rows).reindex(columns=cols) if rows else pd.DataFrame(columns=cols)
+
+
 def eye_windows(session_log: pd.DataFrame, reference: dict | None) -> pd.DataFrame:
     if session_log.empty or not {"event_type", "data"} <= set(session_log.columns):
         return pd.DataFrame(columns=["epoch_ms", "load"])
@@ -390,6 +517,10 @@ def build(out_dir: Path) -> None:
         pwin = phase_windows(slog)
         rest = pwin.get("rest")
         hr_rest = hr_mean(heart, *rest) if rest else np.nan
+        pupil = load_pupil(pid, offset)
+        pupil_rest = mean_in(pupil, "pupil_mm", *rest) if rest else np.nan
+        site_ratings = load_site_ratings(pid)
+        eye_feats = eye_window_features(slog)
         windows = eye_windows(slog, ref)
         snapshots_all = pev[pev["event_type"] == "aoi_snapshot"][["epoch_ms", "aois"]]
 
@@ -449,6 +580,13 @@ def build(out_dir: Path) -> None:
                     # reference moment as the load columns. Exploratory.
                     "HR_Pre_vs_Rest": hr_mean(heart, ref_t - 10_000, ref_t) - hr_rest,
                     "HR_Post_vs_Rest": hr_mean(heart, ref_t, ref_t + 10_000) - hr_rest,
+                    # Filtered pupil, % vs the Phase 0 rest mean (Krejtz et al., 2018). Exploratory.
+                    "Pupil_Pre_vs_Rest_pct": pct_vs(mean_in(pupil, "pupil_mm", ref_t - 10_000, ref_t), pupil_rest),
+                    "Pupil_Post_vs_Rest_pct": pct_vs(mean_in(pupil, "pupil_mm", ref_t, ref_t + 10_000), pupil_rest),
+                    # Prepotent option (Stuyven et al., 2000): binary decisions only.
+                    **dict(zip(("First_Option_Fixated", "Time_To_Resistant_Option_s"),
+                               first_option_look(fixations, snapshots_all, pattern, t_start, t_end)
+                               if pattern in DECISION_PAGES else (None, np.nan))),
                     "Eye_Clock_Offset_ms": offset,
                     "HR_Clock_Offset_ms": hr_offset,
                 })
@@ -463,6 +601,21 @@ def build(out_dir: Path) -> None:
             **{f"HR_P{p}_bpm": hr_mean(heart, *pwin[p]) if p in pwin else np.nan for p in (1, 2, 3)},
             **{f"RMSSD_P{p}_ms": rmssd(heart[(heart["epoch_ms"] >= pwin[p][0]) & (heart["epoch_ms"] < pwin[p][1])]["rr_ms"])
                if p in pwin and not heart.empty else np.nan for p in (1, 2, 3)},
+            # Phase 0 manipulation check: pupil during arithmetic vs rest (should be > 0).
+            "Pupil_Arith_vs_Rest_pct": pct_vs(mean_in(pupil, "pupil_mm", *pwin["arith"]), pupil_rest)
+            if "arith" in pwin else np.nan,
+            **{f"Pupil_P{p}_vs_Rest_pct": pct_vs(mean_in(pupil, "pupil_mm", *pwin[p]), pupil_rest)
+               if p in pwin else np.nan for p in (1, 2, 3)},
+            # Saccade / spatial gaze measures per phase (Stuyven 2000; Array 2026). Exploratory.
+            **{f"{name}_P{p}": mean_in(eye_feats, column, *pwin[p]) if p in pwin else np.nan
+               for p in (1, 2, 3)
+               for name, column in (("Saccade_Rate", "saccade_rate_per_s"),
+                                    ("Saccade_Amplitude", "mean_saccade_amplitude"),
+                                    ("Gaze_Dispersion", "gaze_dispersion"))},
+            # Per-site workload, satisfaction and task times (Schmutz et al., 2009).
+            **{f"TLX_P{p}": site_ratings.get(p, {}).get("tlx", np.nan) for p in (1, 2, 3)},
+            **{f"Satisfaction_P{p}": site_ratings.get(p, {}).get("satisfaction", np.nan) for p in (1, 2, 3)},
+            **task_times(pev),
         })
 
     exposures = pd.DataFrame(rows)

@@ -4,7 +4,7 @@ import { ORDER_ADD_ONS, useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useAuth } from '../context/AuthContext';
 import PriceBreakdown from '../components/PriceBreakdown';
-import { StaticIntervention, TemporalIntervention } from '../components/Interventions';
+import { TacticPanel } from '../components/Interventions';
 import { useIntervention } from '../context/InterventionContext';
 import { SNEAKED_ITEM_ID } from '../context/CartContext';
 
@@ -32,9 +32,8 @@ const Cart = () => {
   const { logEvent } = useLogger();
   const { user } = useAuth();
   const {
-    checkIntervention,
-    activeInterventions,
-    dismissIntervention,
+    openSelfCheck,
+    giveFeedback,
     checkCartReviewedBeforeCheckout,
     markPriceBreakdownOpened,
     wasPriceBreakdownOpened,
@@ -87,11 +86,11 @@ const Cart = () => {
 
   const handleCheckout = () => {
     // Adaptive arm: contingent prompt if the breakdown was never opened, or if it
-    // was opened but the pre-added services were kept. Logged as a shadow
-    // trigger in the other arms. Non-blocking on its own.
+    // was opened but the pre-added services were kept (shadow-logged otherwise).
     checkCartReviewedBeforeCheckout('T2', { addOnsSelected: selectedAddOnEntries.length > 0 });
-    // Static set: 3-second review gate for everyone in the aided arms.
-    if (!checkIntervention('T2', 'click', completeProceed)) return;
+    // Both aided arms: self-check before continuing. In the adaptive arm any
+    // cart tactic not yet shown is shown inside it (equal-dose fallback).
+    if (!openSelfCheck('T2', completeProceed, 'proceed_to_checkout')) return;
     completeProceed();
   };
 
@@ -108,11 +107,13 @@ const Cart = () => {
   const handlePriceBreakdownInspect = () => {
     logEvent('T2', 'price_breakdown_checked', null, 'task2-price-breakdown');
     markPriceBreakdownOpened('T2'); // tells intervention system the user reviewed their total
+    giveFeedback('openedBreakdown');
   };
 
   const handleRemoveAddOn = (addOnKey) => {
     removeAddOn(addOnKey);
     logEvent('T2', 'addon_removed', null, `task2-remove-addon-${addOnKey}`);
+    giveFeedback('removedAddon', { name: ORDER_ADD_ONS[addOnKey]?.name ?? 'service' });
   };
 
   const completeProceed = () => {
@@ -300,13 +301,15 @@ const Cart = () => {
                   onInspect={handlePriceBreakdownInspect}
                 />
 
-                <div data-intervention-slot="cart">
-                  <StaticIntervention
+                <div data-intervention-slot="cart" className="mb-4">
+                  <TacticPanel
                     taskId="T2"
-                    patterns={['preselected_addon', 'hidden_fees', 'free_shipping_upsell']}
+                    patterns={hasWireProtector
+                      ? ['preselected_addon', 'hidden_fees']
+                      : ['preselected_addon', 'hidden_fees', 'free_shipping_upsell']}
                     placement="cart-summary"
                   />
-                  {/* Adaptive prompts render in the fixed tray (AdaptivePromptTray). */}
+                  {/* Adaptive prompts, feedback and the self-check render globally (AdaptivePromptTray). */}
                 </div>
 
                 <button
@@ -329,14 +332,6 @@ const Cart = () => {
         )}
       </div>
 
-      {activeInterventions['T2-temporal'] && (
-        <TemporalIntervention
-          taskId="T2"
-          intervention={activeInterventions['T2-temporal']}
-          adaptivePrompt={activeInterventions['T2-adaptive']}
-          onDismiss={(result) => dismissIntervention('T2-temporal', result)}
-        />
-      )}
     </div>
   );
 };

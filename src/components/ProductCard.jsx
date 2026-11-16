@@ -3,13 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useIntervention } from '../context/InterventionContext';
-import { StaticIntervention } from './Interventions';
+import { PatternMarker, useHoverDwell } from './Interventions';
+import { TIME_THRESHOLDS } from '../data/interventionConfig';
 import { getProductPatterns, meetsTask1Criteria } from '../data/interventionConfig';
 
 const ProductCard = ({ product }) => {
   const { addToCart } = useCart();
   const { logEvent } = useLogger();
-  const { checkAddWithoutRead, wasProductViewed } = useIntervention();
+  const { checkAddWithoutRead, checkHoverBuy, wasProductViewed } = useIntervention();
   const navigate = useNavigate();
   const [showAdded, setShowAdded] = useState(false);
   const [isWishlisted, setIsWishlisted] = useState(false);
@@ -19,6 +20,11 @@ const ProductCard = ({ product }) => {
   const productPatterns = isTaskProduct ? getProductPatterns(product) : [];
   // Scarcity is only shown on the details page, not on the card.
   const cardPatterns = productPatterns.filter((p) => p !== 'scarcity');
+  // Adaptive arm: pointer resting on "Buy Now" before the details were opened.
+  const buyHover = useHoverDwell(() => checkHoverBuy(product, cardPatterns), TIME_THRESHOLDS.T1.hoverDwellMs);
+  const marker = (pattern) => (cardPatterns.includes(pattern)
+    ? <PatternMarker pattern={pattern} placement={`card-${product.id}`} />
+    : null);
 
   const isPremiumProduct = product.name.toLowerCase().includes('laptop') && product.name.toLowerCase().includes('pro');
   const hasBestsellerBadge = product.darkPatternRating === 4;
@@ -117,30 +123,39 @@ const ProductCard = ({ product }) => {
           <div className="absolute top-3 left-3 right-3 flex justify-between items-start gap-2">
             <div className="flex flex-col items-start gap-2">
               {/* Discount Badge */}
-              <div
-                className="bg-error text-white px-3 py-1 rounded-md font-medium text-xs"
-                {...(cardPatterns.includes('discount_framing')
-                  ? { 'data-aoi-id': `dp-discount-badge-card-${product.id}`, 'data-pattern-type': 'discount_framing' }
-                  : {})}
-              >
-                {discount}% OFF
+              <div className="flex items-center gap-1.5">
+                <div
+                  className="bg-error text-white px-3 py-1 rounded-md font-medium text-xs"
+                  {...(cardPatterns.includes('discount_framing')
+                    ? { 'data-aoi-id': `dp-discount-badge-card-${product.id}`, 'data-pattern-type': 'discount_framing' }
+                    : {})}
+                >
+                  {discount}% OFF
+                </div>
+                {marker('discount_framing')}
               </div>
               {hasBestsellerBadge && (
-                <div
-                  className="bg-[#F59E0B] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm"
-                  data-aoi-id={`dp-badge-card-${product.id}`}
-                  data-pattern-type={isTaskProduct ? 'social_proof_badge' : undefined}
-                >
-                  Bestseller
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className="bg-[#F59E0B] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm"
+                    data-aoi-id={`dp-badge-card-${product.id}`}
+                    data-pattern-type={isTaskProduct ? 'social_proof_badge' : undefined}
+                  >
+                    Bestseller
+                  </div>
+                  {marker('social_proof_badge')}
                 </div>
               )}
               {hasChoiceBadge && (
-                <div
-                  className="bg-[#111827] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm"
-                  data-aoi-id={`dp-badge-card-${product.id}`}
-                  data-pattern-type={isTaskProduct ? 'social_proof_badge' : undefined}
-                >
-                  TechBuy's Favourite
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className="bg-[#111827] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm"
+                    data-aoi-id={`dp-badge-card-${product.id}`}
+                    data-pattern-type={isTaskProduct ? 'social_proof_badge' : undefined}
+                  >
+                    TechBuy's Favourite
+                  </div>
+                  {marker('social_proof_badge')}
                 </div>
               )}
             </div>
@@ -203,24 +218,18 @@ const ProductCard = ({ product }) => {
           </div>
 
           {showUrgencyTimer && (
-            <div
-              id="task1-urgency-timer"
-              className="mb-3 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
-              data-aoi-id={`dp-urgency-card-${product.id}`}
-              data-pattern-type={isTaskProduct ? 'false_urgency' : undefined}
-            >
-              Selling fast. Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
-              {String(taskTimer % 60).padStart(2, '0')}
+            <div className="mb-3 flex items-center gap-1.5">
+              <div
+                id="task1-urgency-timer"
+                className="flex-1 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
+                data-aoi-id={`dp-urgency-card-${product.id}`}
+                data-pattern-type={isTaskProduct ? 'false_urgency' : undefined}
+              >
+                Selling fast. Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
+                {String(taskTimer % 60).padStart(2, '0')}
+              </div>
+              {marker('false_urgency')}
             </div>
-          )}
-
-          {cardPatterns.length > 0 && (
-            <StaticIntervention
-              taskId="T1"
-              patterns={cardPatterns}
-              placement={`card-${product.id}`}
-              className="mb-3 text-xs"
-            />
           )}
 
           {/* Delivery Info */}
@@ -239,6 +248,7 @@ const ProductCard = ({ product }) => {
               data-decision-role={isPremiumProduct ? "final" : undefined}
               onClick={handleBuyNow}
               className="w-full btn-primary py-3"
+              {...(isTaskProduct ? buyHover : {})}
             >
               Buy Now
             </button>

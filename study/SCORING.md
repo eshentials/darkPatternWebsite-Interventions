@@ -48,6 +48,9 @@ Primary resistance score = mean of `Resisted` over the six **yes** rows, compute
 - **Time_To_Decision_s**: from first exposure to the decision event.
 - **Load_Pre / Load_Post**: mean normalised load in the 10 s before and after the first intervention (or first exposure). **Exploratory only**, see the analysis plan.
 - **HR_Pre_vs_Rest / HR_Post_vs_Rest**: mean hBand heart rate in the same two 10 s windows, minus the participant's Phase 0 rest mean. Exploratory.
+- **Pupil_Pre/Post_vs_Rest_pct**: filtered pupil, % vs the whole Phase 0 rest (Krejtz et al., 2018). Exploratory.
+- **First_Option_Fixated / Time_To_Resistant_Option_s** (confirmshaming and obstruction rows): which option was looked at first, and seconds until the resisting option was first fixated (Stuyven et al., 2000).
+- In `participants_wide.csv`: `Pupil_Arith_vs_Rest_pct` (Phase 0 check), `Pupil_P*_vs_Rest_pct`, `Saccade_Rate_P*`, `Saccade_Amplitude_P*`, `Gaze_Dispersion_P*`, `TLX_P*`, `Satisfaction_P*`, `Task{k}_Time_P{n}_s`. See `LITERATURE.md`.
 - In `participants_wide.csv`: `HR_Rest_bpm`, `HR_P1/P2/P3_bpm`, and `RMSSD_Rest/P1/P2/P3_ms`. RMSSD comes from RR intervals cleaned to 300–2000 ms with < 20% beat-to-beat jumps, and needs ≥ 10 beats. `RR_Available` flags bands that send no RR.
 
 ## AOI naming

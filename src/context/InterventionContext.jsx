@@ -8,13 +8,31 @@ import {
   ARMS,
   CONTINGENT_COOLDOWN_MS,
   CONTINGENT_TRIGGERS,
+  FEEDBACK,
+  FEEDBACK_VISIBLE_MS,
   LOAD_RULE,
+  NEUTRAL_FRAMING,
+  PATTERN_INFO,
+  SELF_CHECK,
   TASK_PATTERNS,
-  TEMPORAL_GATE_TASKS,
+  isAided,
   isLayerOn,
   patternInfoLines,
 } from '../data/interventionConfig';
 import { getStudyContext, setStudyArm } from '../lib/study';
+
+/*
+ * Delivery model (equal dose; see interventionConfig.js and study/DESIGN.md)
+ *
+ * Every tactic's message is delivered at most ONCE per page (pathname) per
+ * session, in both aided arms:
+ *   static   → when the page loads (TacticPanel)
+ *   adaptive → when a behavioural / load trigger names it; otherwise at the
+ *              page's decision moment (fallback): the add-to-cart click on
+ *              product pages, inside the self-check at checkout and on the
+ *              membership choice, and after a fixed time on cancellation pages.
+ * "delivered" is tracked per pathname so the arms can be compared exactly.
+ */
 
 const InterventionContext = createContext();
 
@@ -93,27 +111,33 @@ export const InterventionProvider = ({ children }) => {
     return () => { cancelled = true; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const armRef = useRef(arm);
+  armRef.current = arm;
   const canShow = useCallback((layer) => isLayerOn(arm, layer), [arm]);
 
-  // Back-compat with existing call sites: canShowIntervention(taskId, layer)
-  const canShowIntervention = useCallback((_taskId, layer) => {
-    const mapped = layer === 'personalized' ? 'adaptive' : layer;
-    return isLayerOn(arm, mapped);
-  }, [arm]);
-
-  // ── Active overlays / prompts ────────────────────────────────────────────
+  // ── Active prompts, feedback and self-check ──────────────────────────────
+  // Keys: `${taskId}-adaptive`, `feedback`, `${taskId}-gate`
   const [activeInterventions, setActiveInterventions] = useState({});
   const activeRef = useRef(activeInterventions);
   activeRef.current = activeInterventions;
+
+  // ── Page state ───────────────────────────────────────────────────────────
+  const pathnameRef = useRef(location.pathname);
+  pathnameRef.current = location.pathname; // set during render, before child effects run
+  const routeTask = getRouteTask(location.pathname);
+  const routeTaskRef = useRef(routeTask);
+  routeTaskRef.current = routeTask;
+
+  const deliveredByPath = useRef(new Map()); // pathname → Set(pattern)
+  const [deliveredVersion, setDeliveredVersion] = useState(0);
+  const pagePatternsById = useRef(new Map()); // registration id → { path, patterns }
 
   // ── Behavioural tracking ─────────────────────────────────────────────────
   const viewedProductIds = useRef(new Set());
   const priceBreakdownOpenedFor = useRef(new Set());
   const lastContingentAt = useRef({});
   const visibleAois = useRef([]);
-  const routeTask = getRouteTask(location.pathname);
-  const routeTaskRef = useRef(routeTask);
-  routeTaskRef.current = routeTask;
+  const feedbackTimer = useRef(null);
 
   // ── Logging helper ───────────────────────────────────────────────────────
   const logIntervention = useCallback((taskId, layer, action, extra = {}) => {
@@ -122,9 +146,64 @@ export const InterventionProvider = ({ children }) => {
       // legacy field name used by the database mapping in vite.config.js
       intervention_type: layer === 'adaptive' ? 'personalized' : layer,
       user_action: action,
+      page: pathnameRef.current,
       ...extra,
     });
   }, [logEvent]);
+
+  // ── Delivery bookkeeping ─────────────────────────────────────────────────
+  const deliveredSet = () => {
+    const path = pathnameRef.current;
+    if (!deliveredByPath.current.has(path)) deliveredByPath.current.set(path, new Set());
+    return deliveredByPath.current.get(path);
+  };
+
+  const isDelivered = useCallback((pattern) => deliveredSet().has(pattern), [deliveredVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const undelivered = (patterns) => {
+    const set = deliveredSet();
+    return [...new Set(patterns)].filter((p) => PATTERN_INFO[p] && !set.has(p));
+  };
+
+  /** Records a delivery; returns the patterns that were newly delivered. */
+  const markDelivered = useCallback((taskId, layer, patterns, meta = {}) => {
+    const fresh = undelivered(patterns);
+    if (fresh.length === 0) return [];
+    const set = deliveredSet();
+    fresh.forEach((p) => set.add(p));
+    setDeliveredVersion((v) => v + 1);
+    logIntervention(taskId, layer, 'shown', {
+      pattern_types: fresh,
+      delivery: meta.delivery ?? null,
+      trigger_reason: meta.reason ?? null,
+      framing: meta.framing ?? null,
+      placement: meta.placement ?? null,
+      cognitive_load_normalized: loadRef.current?.normalized ?? null,
+      aoi_id: `intervention-${layer}-${taskId}`,
+    });
+    return fresh;
+  }, [logIntervention]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Pages declare which tactics they contain (in every arm). */
+  const registerPagePatterns = useCallback((id, patterns) => {
+    pagePatternsById.current.set(id, { path: pathnameRef.current, patterns });
+  }, []);
+  const unregisterPagePatterns = useCallback((id) => {
+    pagePatternsById.current.delete(id);
+  }, []);
+  const pagePatterns = (taskId) => {
+    const all = [];
+    pagePatternsById.current.forEach(({ path, patterns }) => {
+      if (path === pathnameRef.current) all.push(...patterns);
+    });
+    return [...new Set(all)].filter((p) => TASK_PATTERNS[taskId]?.includes(p));
+  };
+
+  /** Static arm: a TacticPanel mounted. */
+  const deliverStatic = useCallback((taskId, patterns, placement) => {
+    if (armRef.current !== 'static') return [];
+    return markDelivered(taskId, 'static', patterns, { delivery: 'page_load', placement });
+  }, [markDelivered]);
 
   // ── Live cognitive load ──────────────────────────────────────────────────
   const [eyeCognitiveLoad, setEyeCognitiveLoad] = useState({
@@ -143,31 +222,59 @@ export const InterventionProvider = ({ children }) => {
     return { value: score, referenceMissing: true };
   }, [loadReference]);
 
-  // ── Core: contingent (adaptive) prompt ───────────────────────────────────
+  // ── Adaptive prompts ─────────────────────────────────────────────────────
+  /** Shows (or extends) the adaptive prompt for a task step. */
+  const showAdaptivePrompt = (taskId, framing, patterns, meta) => {
+    const fresh = markDelivered(taskId, 'adaptive', patterns, { ...meta, framing });
+    if (fresh.length === 0) return false;
+    const key = `${taskId}-adaptive`;
+    setActiveInterventions((prev) => {
+      const existing = prev[key];
+      const lines = patternInfoLines([...(existing?.lines.map((l) => l.pattern) ?? []), ...fresh]);
+      return {
+        ...prev,
+        [key]: {
+          layer: 'adaptive',
+          taskId,
+          reason: existing?.reason ?? meta.reason,
+          framing: existing?.framing ?? framing,
+          lines,
+          shownAt: existing?.shownAt ?? Date.now(),
+        },
+      };
+    });
+    return true;
+  };
+
   /**
-   * Called whenever a behavioural or load condition is met. In the adaptive
-   * arm it shows the prompt; in the other arms it is logged as a shadow trigger
-   * so fire rates can be compared across arms.
+   * A behavioural or load condition was met. Adaptive arm: show the prompt for
+   * the named tactics not yet delivered on this page. Other arms: log it as a
+   * shadow trigger, so fire rates can be compared across arms.
    */
   const fireContingent = useCallback((taskId, reason, details = {}) => {
     const trigger = CONTINGENT_TRIGGERS[taskId]?.[reason];
-    if (!trigger) return false;
+    const framing = reason === 'lowLoad' ? NEUTRAL_FRAMING : trigger?.framing(details);
+    if (!framing) return false;
 
-    const patterns = (details.patterns ?? trigger.patterns ?? TASK_PATTERNS[taskId] ?? [])
+    const named = (details.patterns ?? trigger?.patterns ?? TASK_PATTERNS[taskId] ?? [])
       .filter((p) => TASK_PATTERNS[taskId]?.includes(p));
     const base = {
       trigger_reason: reason,
-      pattern_types: patterns,
+      pattern_types: named,
       cognitive_load_normalized: loadRef.current.normalized,
       eye_live: loadRef.current.live,
     };
 
-    if (patterns.length === 0) {
+    if (named.length === 0) {
       logIntervention(taskId, 'adaptive', 'trigger_no_patterns', base);
       return false;
     }
-    if (arm !== 'adaptive') {
+    if (armRef.current !== 'adaptive') {
       logIntervention(taskId, 'adaptive', 'shadow_trigger', base);
+      return false;
+    }
+    if (undelivered(named).length === 0) {
+      logIntervention(taskId, 'adaptive', 'suppressed_already_delivered', base);
       return false;
     }
     const now = Date.now();
@@ -179,28 +286,20 @@ export const InterventionProvider = ({ children }) => {
       logIntervention(taskId, 'adaptive', 'suppressed_high_load', base);
       return false;
     }
-    if (activeRef.current[`${taskId}-adaptive`]) {
-      logIntervention(taskId, 'adaptive', 'suppressed_already_visible', base);
-      return false;
-    }
-
     lastContingentAt.current[taskId] = now;
-    const prompt = {
-      layer: 'adaptive',
-      taskId,
-      reason,
-      framing: trigger.framing(details),
-      lines: patternInfoLines(patterns),
-      shownAt: now,
-    };
-    setActiveInterventions((prev) => ({ ...prev, [`${taskId}-adaptive`]: prompt }));
-    logIntervention(taskId, 'adaptive', 'shown', {
-      ...base,
-      framing: prompt.framing,
-      aoi_id: `intervention-adaptive-${taskId}`,
-    });
-    return true;
-  }, [arm, logIntervention]);
+    return showAdaptivePrompt(taskId, framing, named, { delivery: 'trigger', reason });
+  }, [logIntervention]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Equal-dose fallback (adaptive arm): deliver every tactic on this page that
+   * has not been delivered yet. Never suppressed by cooldown or load.
+   */
+  const deliverFallback = useCallback((taskId, reason) => {
+    if (armRef.current !== 'adaptive') return false;
+    const remaining = undelivered(pagePatterns(taskId));
+    if (remaining.length === 0) return false;
+    return showAdaptivePrompt(taskId, NEUTRAL_FRAMING, remaining, { delivery: 'fallback', reason });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Behavioural tracking API ─────────────────────────────────────────────
   const markProductViewed = useCallback((productId) => {
@@ -218,16 +317,21 @@ export const InterventionProvider = ({ children }) => {
     []
   );
 
-  /** T1: product added to cart without opening its details page. */
-  const checkAddWithoutRead = useCallback((taskId, product, productPatterns = []) => {
-    if (!product || wasProductViewed(product.id)) return;
-    fireContingent(taskId, 'addWithoutRead', {
-      productName: product.name,
-      patterns: productPatterns,
-    });
+  /** T1: pointer resting on "Buy Now" for a product whose details were never opened. */
+  const checkHoverBuy = useCallback((product, productPatterns = []) => {
+    if (!product || wasProductViewed(product.id) || productPatterns.length === 0) return;
+    fireContingent('T1', 'hoverBuyWithoutRead', { patterns: productPatterns });
   }, [wasProductViewed, fireContingent]);
 
-  /** T2: proceeding from the cart. */
+  /** T1 decision: product added to the cart. Trigger if unread, then the fallback. */
+  const checkAddWithoutRead = useCallback((taskId, product, productPatterns = []) => {
+    if (product && !wasProductViewed(product.id) && productPatterns.length > 0) {
+      fireContingent(taskId, 'addWithoutRead', { productName: product.name, patterns: productPatterns });
+    }
+    deliverFallback(taskId, 'add_to_cart');
+  }, [wasProductViewed, fireContingent, deliverFallback]);
+
+  /** T2: proceeding from the cart (call before openSelfCheck). */
   const checkCartReviewedBeforeCheckout = useCallback((taskId, { addOnsSelected = false } = {}) => {
     if (!wasPriceBreakdownOpened(taskId)) {
       fireContingent(taskId, 'checkoutWithoutBreakdown');
@@ -240,7 +344,7 @@ export const InterventionProvider = ({ children }) => {
     return true;
   }, [wasPriceBreakdownOpened, fireContingent]);
 
-  /** T3: accepting the membership upsell very quickly. */
+  /** T3: accepting the membership upsell very quickly (call before openSelfCheck). */
   const checkSubscriptionReadBeforeAccept = useCallback((taskId, pageEnteredAt, minSeconds) => {
     const elapsed = (Date.now() - pageEnteredAt) / 1000;
     if (elapsed < minSeconds) {
@@ -250,7 +354,7 @@ export const InterventionProvider = ({ children }) => {
     return true;
   }, [fireContingent]);
 
-  /** T4: participant dwells on a button that pauses rather than cancels. */
+  /** T4: pointer resting on a button that pauses rather than cancels. */
   const checkHoverPause = useCallback((label) => {
     fireContingent('T4', 'hoverPause', { label });
   }, [fireContingent]);
@@ -259,6 +363,81 @@ export const InterventionProvider = ({ children }) => {
   const reportVisibleAois = useCallback((aois) => {
     visibleAois.current = aois;
   }, []);
+
+  // ── Self-check at decision clicks (both aided arms) ──────────────────────
+  /**
+   * Returns true when the caller may proceed immediately (none arm / no check
+   * for this step). Otherwise opens the self-check and calls onContinue later.
+   * In the adaptive arm, tactics not yet delivered on this page are delivered
+   * now and shown inside the self-check (the fallback).
+   */
+  const openSelfCheck = useCallback((taskId, onContinue, decision) => {
+    const check = SELF_CHECK[taskId];
+    if (!check || !isLayerOn(armRef.current, 'selfCheck')) return true;
+    if (activeRef.current[`${taskId}-gate`]) return false;
+    deliverFallback(taskId, 'decision');
+    setActiveInterventions((prev) => ({
+      ...prev,
+      [`${taskId}-gate`]: { layer: 'selfcheck', taskId, check, decision, onContinue, shownAt: Date.now() },
+    }));
+    logIntervention(taskId, 'selfcheck', 'shown', {
+      decision: decision ?? null,
+      pattern_types: check.items.map((i) => i.pattern),
+      aoi_id: `intervention-selfcheck-${taskId}`,
+    });
+    return false;
+  }, [logIntervention, deliverFallback]);
+
+  const closeSelfCheck = useCallback((taskId, result, ticks = {}) => {
+    const gate = activeRef.current[`${taskId}-gate`];
+    if (!gate) return;
+    logIntervention(taskId, 'selfcheck', result, {
+      decision: gate.decision ?? null,
+      ticks,
+      ticked_count: Object.values(ticks).filter(Boolean).length,
+      visible_ms: Date.now() - gate.shownAt,
+    });
+    setActiveInterventions((prev) => {
+      const next = { ...prev };
+      delete next[`${taskId}-gate`];
+      if (result === 'continue') delete next[`${taskId}-adaptive`];
+      return next;
+    });
+    if (result === 'continue') gate.onContinue?.();
+  }, [logIntervention]);
+
+  // ── Positive feedback (adaptive arm only) ────────────────────────────────
+  const giveFeedback = useCallback((kind, details = {}) => {
+    const def = FEEDBACK[kind];
+    if (!def) return;
+    const taskId = routeTaskRef.current ?? 'T?';
+    const framing = def.framing(details);
+    if (armRef.current !== 'adaptive') {
+      logIntervention(taskId, 'feedback', 'shadow_feedback', { feedback_kind: kind, pattern_types: [def.pattern] });
+      return;
+    }
+    const info = PATTERN_INFO[def.pattern];
+    clearTimeout(feedbackTimer.current);
+    setActiveInterventions((prev) => ({
+      ...prev,
+      feedback: { layer: 'feedback', taskId, kind, framing, rule: info.rule, pattern: def.pattern, shownAt: Date.now() },
+    }));
+    logIntervention(taskId, 'feedback', 'shown', {
+      feedback_kind: kind,
+      framing,
+      pattern_types: [def.pattern],
+      aoi_id: 'intervention-feedback',
+    });
+    feedbackTimer.current = setTimeout(() => {
+      setActiveInterventions((prev) => {
+        const next = { ...prev };
+        delete next.feedback;
+        return next;
+      });
+    }, FEEDBACK_VISIBLE_MS);
+  }, [logIntervention]);
+
+  useEffect(() => () => clearTimeout(feedbackTimer.current), []);
 
   // ── Eye-window ingestion (from EyeTrackingContext) ───────────────────────
   const submitEyeSignal = useCallback((eyeData) => {
@@ -296,35 +475,7 @@ export const InterventionProvider = ({ children }) => {
     });
   }, [normaliseLoad, fireContingent, logEvent]);
 
-  // ── Temporal review gate (static set: fires for everyone on click) ───────
-  const checkIntervention = useCallback((taskId, triggerType, onContinue, patterns = TASK_PATTERNS[taskId]) => {
-    if (
-      triggerType === 'click' &&
-      TEMPORAL_GATE_TASKS.has(taskId) &&
-      isLayerOn(arm, 'temporal') &&
-      !activeRef.current[`${taskId}-temporal`]
-    ) {
-      setActiveInterventions((prev) => ({
-        ...prev,
-        [`${taskId}-temporal`]: {
-          layer: 'temporal',
-          taskId,
-          lines: patternInfoLines(patterns ?? []),
-          onComplete: onContinue,
-          shownAt: Date.now(),
-        },
-      }));
-      logIntervention(taskId, 'temporal', 'shown', {
-        trigger_reason: triggerType,
-        pattern_types: patterns,
-        aoi_id: `intervention-temporal-${taskId}`,
-      });
-      return false;
-    }
-    return true;
-  }, [arm, logIntervention]);
-
-  // ── Dismiss ──────────────────────────────────────────────────────────────
+  // ── Dismiss / engagement ─────────────────────────────────────────────────
   const dismissIntervention = useCallback((key, result) => {
     const intervention = activeRef.current[key];
     if (!intervention) return;
@@ -337,45 +488,58 @@ export const InterventionProvider = ({ children }) => {
       delete next[key];
       return next;
     });
-    if (intervention.onComplete && result === 'followed') {
-      intervention.onComplete();
-    }
   }, [logIntervention]);
 
-  // Adaptive prompts belong to the page they were triggered on.
+  /** Pointer dwell on a message (both arms): engagement measure. */
+  const logMessageHover = useCallback((taskId, layer, patterns, ms) => {
+    if (ms < 150) return;
+    logIntervention(taskId, layer, 'hover', { pattern_types: patterns, hover_ms: Math.round(ms) });
+  }, [logIntervention]);
+
+  // Prompts and the self-check belong to the page they were opened on.
   useEffect(() => {
     setActiveInterventions((prev) => {
       const next = {};
       Object.entries(prev).forEach(([key, value]) => {
-        if (value.layer !== 'adaptive') return;
+        if (value.layer === 'feedback') next[key] = value; // feedback may follow a navigation
         // T1 prompts follow the participant into the cart, where they land after "Buy Now".
-        if (value.taskId === routeTask || (value.taskId === 'T1' && routeTask === 'T2')) {
+        if (value.layer === 'adaptive' && (value.taskId === routeTask || (value.taskId === 'T1' && routeTask === 'T2'))) {
           next[key] = value;
         }
       });
       return next;
     });
-  }, [routeTask]);
+  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const value = useMemo(() => ({
     arm,
     armSource,
+    aided: isAided(arm),
     activeInterventions,
     eyeCognitiveLoad,
     canShow,
-    canShowIntervention,
+    isDelivered,
+    deliveredVersion,
+    registerPagePatterns,
+    unregisterPagePatterns,
+    deliverStatic,
+    deliverFallback,
     submitEyeSignal,
     reportVisibleAois,
     markProductViewed,
     wasProductViewed,
     markPriceBreakdownOpened,
     wasPriceBreakdownOpened,
+    checkHoverBuy,
     checkAddWithoutRead,
     checkCartReviewedBeforeCheckout,
     checkSubscriptionReadBeforeAccept,
     checkHoverPause,
-    checkIntervention,
+    openSelfCheck,
+    closeSelfCheck,
+    giveFeedback,
     dismissIntervention,
+    logMessageHover,
     logIntervention,
   }), [
     arm,
@@ -383,19 +547,28 @@ export const InterventionProvider = ({ children }) => {
     activeInterventions,
     eyeCognitiveLoad,
     canShow,
-    canShowIntervention,
+    isDelivered,
+    deliveredVersion,
+    registerPagePatterns,
+    unregisterPagePatterns,
+    deliverStatic,
+    deliverFallback,
     submitEyeSignal,
     reportVisibleAois,
     markProductViewed,
     wasProductViewed,
     markPriceBreakdownOpened,
     wasPriceBreakdownOpened,
+    checkHoverBuy,
     checkAddWithoutRead,
     checkCartReviewedBeforeCheckout,
     checkSubscriptionReadBeforeAccept,
     checkHoverPause,
-    checkIntervention,
+    openSelfCheck,
+    closeSelfCheck,
+    giveFeedback,
     dismissIntervention,
+    logMessageHover,
     logIntervention,
   ]);
 

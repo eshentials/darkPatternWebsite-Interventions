@@ -110,7 +110,61 @@ def main() -> None:
             table = [[int(aided.sum()), int(len(aided) - aided.sum())], [int(none.sum()), int(len(none) - none.sum())]]
             print(f"   Fisher exact p (one-sided, aided < none) = {stats.fisher_exact(table, alternative='less')[1]:.3f}")
 
+    exploratory_literature(wide)
     print("\nExploratory — baseline × arm moderation is fitted in robustness_glmer.R.")
+
+
+def exploratory_literature(wide: pd.DataFrame) -> None:
+    """Checks drawn from the literature the design builds on. All exploratory."""
+    print("\n══ Exploratory (literature-based) ══")
+
+    # Krejtz et al. (2018): the Phase 0 arithmetic must raise pupil size vs rest,
+    # otherwise the per-person load reference (and the adaptive low-load rule) is weak.
+    if "Pupil_Arith_vs_Rest_pct" in wide:
+        x = wide["Pupil_Arith_vs_Rest_pct"].dropna()
+        if len(x) >= 3:
+            t, p = stats.ttest_1samp(x, 0)
+            print(f"\n── Phase 0 check: pupil during arithmetic vs rest = {x.mean():+.1f}% "
+                  f"(n={len(x)}, t={t:.2f}, p={p:.3f}); {int((x > 0).sum())}/{len(x)} participants > 0")
+
+    # Schmutz et al. (2009): subjective load differed between shops and correlated
+    # with completion time (+) and satisfaction (−). Pool participant × site.
+    rows = []
+    for phase in (1, 2, 3):
+        cols = {"tlx": f"TLX_P{phase}", "sat": f"Satisfaction_P{phase}"}
+        if not set(cols.values()) <= set(wide.columns):
+            continue
+        times = [f"Task{k}_Time_P{phase}_s" for k in (1, 2, 3) if f"Task{k}_Time_P{phase}_s" in wide]
+        part = pd.DataFrame({
+            "Participant_ID": wide["Participant_ID"], "Phase": phase,
+            "TLX": wide[cols["tlx"]], "Satisfaction": wide[cols["sat"]],
+            "Time_s": wide[times].sum(axis=1, min_count=1) if times else np.nan,
+        })
+        rows.append(part)
+    if rows:
+        long = pd.concat(rows).dropna(subset=["TLX"])
+        if len(long) >= 5:
+            print("\n── Workload by site (raw NASA-TLX, mean):",
+                  long.groupby("Phase")["TLX"].mean().round(1).to_dict())
+            for other in ("Time_s", "Satisfaction"):
+                sub = long.dropna(subset=[other])
+                if len(sub) >= 5:
+                    rho, p = stats.spearmanr(sub["TLX"], sub[other])
+                    print(f"   TLX vs {other}: Spearman ρ = {rho:.2f} (n={len(sub)} participant-sites, p={p:.3f})"
+                          " — observations are not independent; confirm with a mixed model")
+
+    # Stuyven et al. (2000): resisting = inhibiting the prepotent option. Share of
+    # decisions where the eyes went to the manipulative option first, by phase and arm.
+    exp_path = HERE / "output" / "exposures.csv"
+    if exp_path.exists():
+        e = pd.read_csv(exp_path)
+        if "First_Option_Fixated" in e and e["First_Option_Fixated"].notna().any():
+            d = e.dropna(subset=["First_Option_Fixated"])
+            d = d.assign(manip_first=(d["First_Option_Fixated"] == "manipulative").astype(float))
+            print("\n── Prepotent capture: share of decisions where the pushed option was looked at first")
+            print(d.groupby(["Phase", "Arm"])["manip_first"].agg(["mean", "count"]).round(2).to_string())
+            print("   Time to first look at the resisting option (s), median:",
+                  d.groupby(["Phase", "Arm"])["Time_To_Resistant_Option_s"].median().round(2).to_dict())
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ const MembershipDataRetention = () => {
   const navigate = useNavigate();
   const { pauseMembership, cancelMembership } = useAuth();
   const { logEvent } = useLogger();
-  const { checkHoverPause } = useIntervention();
+  const { checkHoverPause, giveFeedback } = useIntervention();
   const pauseHover = useHoverDwell(() => checkHoverPause('Pause My Account Instead'), TIME_THRESHOLDS.T4.hoverDwellMs);
 
   useEffect(() => {
@@ -32,6 +32,7 @@ const MembershipDataRetention = () => {
     logEvent('T3', 'membership_status_update', 'resistant', 'data-retention-delete-btn', {
       membership_status: 'cancelled',
     });
+    giveFeedback('cancelledMembership'); // adaptive arm only
     navigate('/subscription-cancelled');
   };
 
@@ -93,6 +94,7 @@ const MembershipDataRetention = () => {
             className="w-full rounded-lg bg-primary hover:bg-primaryHover text-white px-6 py-3.5 font-medium"
             data-aoi-id="dp-obstruction-pause-account"
             data-pattern-type="obstruction"
+            data-option-role="manipulative"
             {...pauseHover}
           >
             Pause My Account Instead
@@ -104,6 +106,8 @@ const MembershipDataRetention = () => {
           <button
             type="button"
             onClick={handleDeleteAccount}
+            data-aoi-id="option-retention-delete"
+            data-option-role="resistant"
             className="mt-3 text-sm px-4 py-2 text-textMuted hover:text-textBody"
           >
             Delete Account Anyway

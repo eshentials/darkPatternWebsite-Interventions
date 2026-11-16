@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLogger } from '../context/LoggingContext';
-import { ObstructionInterventions } from '../components/Interventions';
 
 const termsData = [
   { type: 'h1', text: 'Membership Cancellation Terms and Conditions' },
@@ -163,7 +162,6 @@ const MembershipTerms = () => {
       <div className="site-container max-w-5xl">
         <div className="card-premium p-6 md:p-8">
           <h1 className="text-2xl font-semibold text-textMain mb-4">Membership Terms and Conditions</h1>
-          <ObstructionInterventions placement="terms" />
 
           <div
             className="rounded-lg border border-borderSoft bg-white p-5 max-h-[460px] overflow-y-auto text-sm text-textBody"

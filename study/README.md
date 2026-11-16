@@ -10,7 +10,7 @@ The three sites live in three repos and are also kept as branches of this repo:
 
 Put the three folders side by side; the shared `UnifiedDatabase.csv` sits next to them (or set `UNIFIED_DB_PATH`).
 
-See `DESIGN.md` (arms, hypotheses, decisions), `SCORING.md` (coverage matrix, resisted rules), `ANALYSIS_PLAN.md`, `QUESTIONNAIRE.md`.
+See `DESIGN.md` (arms, hypotheses, decisions), `SCORING.md` (coverage matrix, resisted rules), `ANALYSIS_PLAN.md`, `QUESTIONNAIRE.md`, and `LITERATURE.md` (the papers behind the load and gaze measures, and exactly how cognitive load is calculated and used).
 
 ## One-time setup
 
@@ -40,7 +40,7 @@ The runner starts both in Phase 0, before the rest period, so the rest period is
 2. `bash study/start-all.sh` (Windows: `powershell -ExecutionPolicy Bypass -File study\start-all.ps1`), then open http://localhost:5180 (the runner checks that all three sites respond).
 3. Enter the Participant ID and click **Start session**. The ID must be in the list, and a second session with the same ID is refused.
 4. **Phase 0.** Confirm consent, **Start heart-rate band** (wait for a bpm reading), then **Start eye tracker**. This records the raw gaze file and starts a fresh pupil baseline. The rest period cannot start until both are running or explicitly skipped. Run **60 s rest**, then **60 s arithmetic**. The runner stores the participant's load reference.
-5. **Phases 1–3.** Click **Open site** for each phase in turn. The site opens with `?pid=…&phase=…`; the participant logs in and follows the Start/End Task buttons in the header. Run the browser **full screen** so the AOI coordinates match the eye tracker. Click **Mark phase complete** after Task 3.
+5. **Phases 1–3.** Click **Open site** for each phase in turn. After **Mark phase complete**, the participant rates that site (NASA-TLX + satisfaction) before the next one opens. The site opens with `?pid=…&phase=…`; the participant logs in and follows the Start/End Task buttons in the header. Run the browser **full screen** so the AOI coordinates match the eye tracker. Click **Mark phase complete** after Task 3.
 6. **Phase 4.** Open the questionnaire (participant), then the debrief, then **End session** (stops both recorders).
 
 Never type `?arm=` in a URL during real sessions. It only works when there is no Participant ID, and the site then shows a black "DEV" label in the corner. If you see that label in a session, the site was not opened from the runner.
@@ -62,7 +62,8 @@ Never type `?arm=` in a URL during real sessions. It only works when there is no
 
 ```bash
 python3 study/analysis/build_exposures.py   # → study/analysis/output/exposures.csv, participants_wide.csv
-python3 study/analysis/analyze.py           # primary ANCOVA + H1/H3
+python3 study/analysis/analyze.py           # primary ANCOVA + H1/H3 + literature-based exploratory checks
+python3 study/analysis/export_gaze_windows.py  # labelled gaze time-series windows for a load classifier
 Rscript study/analysis/robustness_glmer.R   # mixed logistic robustness check
 ```
 
