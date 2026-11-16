@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 
 const DB_DIR = path.resolve(process.cwd(), 'database'); // still used for schema + event log
@@ -251,11 +252,17 @@ const assignInterventionLevel = (_key) => 3;
 let isWriting = false;
 const writeQueue = [];
 
+// Re-entrant: code already holding the lock (e.g. readDatabase called from
+// inside updateDatabaseRowByKey) runs directly instead of queueing behind
+// itself, which deadlocked every database write for a logged-in user.
+const lockContext = new AsyncLocalStorage();
+
 const runExclusive = async (fn) => {
+  if (lockContext.getStore()) return fn();
   return new Promise((resolve, reject) => {
     writeQueue.push(async () => {
       try {
-        resolve(await fn());
+        resolve(await lockContext.run(true, fn));
       } catch (err) {
         reject(err);
       }
