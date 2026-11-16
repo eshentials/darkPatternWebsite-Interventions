@@ -155,9 +155,29 @@ def exploratory_literature(wide: pd.DataFrame) -> None:
 
     # Stuyven et al. (2000): resisting = inhibiting the prepotent option. Share of
     # decisions where the eyes went to the manipulative option first, by phase and arm.
+    # Phase 4 recognition test: knowledge of tactic names on unseen shops (secondary).
+    if "Recognition_Targeted" in wide and wide["Recognition_Targeted"].notna().any():
+        print("\n── Recognition test (share correct), by arm")
+        cols = [c for c in ("Recognition_Targeted", "Recognition_Catch", "Recognition_Foils") if c in wide]
+        print(wide.groupby("Arm")[cols].mean().round(2).to_string())
+        st = wide[wide["Arm"] == "static"]["Recognition_Targeted"].dropna()
+        ad = wide[wide["Arm"] == "adaptive"]["Recognition_Targeted"].dropna()
+        if len(st) > 1 and len(ad) > 1:
+            u, p = stats.mannwhitneyu(ad, st, alternative="two-sided")
+            print(f"   Adaptive − Static (targeted): {ad.mean() - st.mean():+.2f}, Mann-Whitney p = {p:.3f}")
+
     exp_path = HERE / "output" / "exposures.csv"
     if exp_path.exists():
         e = pd.read_csv(exp_path)
+        # Equal-dose check: messages delivered per tactic in Phase 2 should match across arms.
+        if "Messages_Delivered" in e:
+            p2 = e[(e["Phase"] == 2) & e["Targeted_By_Intervention"]]
+            if not p2.empty:
+                print("\n── Dose check: mean messages per targeted tactic in Phase 2 (should be equal)")
+                print(p2.groupby("Arm")["Messages_Delivered"].mean().round(2).to_string())
+                ad = p2[p2["Arm"] == "adaptive"]
+                if not ad.empty:
+                    print("   Adaptive delivery moments:", ad["Delivery_Moment"].value_counts().to_dict())
         if "First_Option_Fixated" in e and e["First_Option_Fixated"].notna().any():
             d = e.dropna(subset=["First_Option_Fixated"])
             d = d.assign(manip_first=(d["First_Option_Fixated"] == "manipulative").astype(float))

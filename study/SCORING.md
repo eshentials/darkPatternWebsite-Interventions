@@ -42,6 +42,10 @@ Primary resistance score = mean of `Resisted` over the six **yes** rows, compute
 
 - **Choice_Before**: the state at first contact. For Task 1, the first product added. For add-ons, "preselected". For the upsell, the first decision.
 - **Changed_After_Intervention**: 1 if a resisting action happened after the first intervention naming that pattern. NA if no intervention was shown.
+- **Messages_Delivered / Delivery_Moment / Delivery_Reason**: how many times the tactic's message was delivered on its pages (equal-dose check), and whether the first delivery was at `page_load` (Static), a `trigger` or a `fallback` (Adaptive), with the trigger name.
+- **Message_Hover_ms**: total pointer dwell on that tactic's message lines. **Shadow_Triggers**: how often an adaptive trigger condition was met in the Static arm.
+- **Feedback_Shown** (Adaptive): positive feedback was shown for this tactic. **SelfCheck_Ticked**: the matching self-check item was ticked when continuing (hidden fees, pre-ticked extras, confirmshaming only).
+- In `participants_wide.csv`: `Recognition_Targeted`, `Recognition_Catch`, `Recognition_Foils`, `Recognition_Unsure` from the Phase 4 recognition test.
 - **Intervention_Shown / Intervention_Type**: from `intervention_event` with `user_action = shown` whose `pattern_types` includes the pattern.
 - **Intervention_Fixated / Pattern_Fixated**: a fixation of ≥ 100 ms inside an AOI of that kind and pattern during the phase. Raw Gazepoint fixations (`eyetracker/raw/<pid>_*.csv`, epoch ms) are matched to the latest `aoi_snapshot`. Eye times are corrected by the median Python−Node offset measured at the runner's markers.
 - **Gaze_Awareness_Class**: never_noticed / noticed_resisted / noticed_manipulated. This tests whether awareness guarantees resistance (Bongard-Blanchy et al., 2021).

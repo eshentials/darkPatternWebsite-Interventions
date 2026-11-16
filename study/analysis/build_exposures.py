@@ -77,7 +77,67 @@ EXPECTED_COLUMNS = [
     "study_participant_id", "study_phase", "epoch_ms", "task_id", "event_type", "outcome_type", "element_id",
     "aois", "pattern_type", "pattern_types", "user_action", "intervention_layer", "meetsCriteria",
     "productPatterns", "snapshot", "membership_status", "is_sneaked_item",
+    "delivery", "trigger_reason", "hover_ms", "ticks", "decision", "feedback_kind",
 ]
+
+# Self-check items → the tactic each one addresses (interventionConfig.js SELF_CHECK).
+SELF_CHECK_ITEMS = {
+    "opened_total": "hidden_fees",
+    "kept_wanted_services": "preselected_addon",
+    "chose_by_want": "confirmshaming",
+}
+
+
+def message_columns(ev: pd.DataFrame, pattern: str) -> dict:
+    """Equal-dose delivery, engagement, feedback and self-check columns for one tactic."""
+    iv = ev[ev["event_type"] == "intervention_event"]
+    names = lambda df: df["pattern_types"].apply(lambda p: isinstance(p, list) and pattern in p)  # noqa: E731
+    msgs = iv[(iv["user_action"] == "shown") & iv["intervention_layer"].isin(["static", "adaptive"])]
+    msgs = msgs[names(msgs)] if not msgs.empty else msgs
+    first = msgs.sort_values("epoch_ms").iloc[0] if not msgs.empty else None
+    hovers = iv[(iv["user_action"] == "hover")]
+    hovers = hovers[names(hovers)] if not hovers.empty else hovers
+    shadow = iv[iv["user_action"] == "shadow_trigger"]
+    shadow = shadow[names(shadow)] if not shadow.empty else shadow
+    feedback = iv[(iv["intervention_layer"] == "feedback") & (iv["user_action"] == "shown")]
+    feedback = feedback[names(feedback)] if not feedback.empty else feedback
+    check_task = "T3" if pattern == "confirmshaming" else "T2"
+    checks = iv[(iv["intervention_layer"] == "selfcheck") & (iv["user_action"] == "continue")
+                & (iv["task_id"] == check_task)]
+    ticked = np.nan
+    item = next((k for k, v in SELF_CHECK_ITEMS.items() if v == pattern), None)
+    if item and not checks.empty:
+        ticked = float(any(isinstance(t, dict) and t.get(item) for t in checks["ticks"]))
+    return {
+        "Messages_Delivered": len(msgs),
+        "Delivery_Moment": first["delivery"] if first is not None else "",       # page_load | trigger | fallback
+        "Delivery_Reason": first["trigger_reason"] if first is not None else "",
+        "Message_Hover_ms": float(pd.to_numeric(hovers["hover_ms"], errors="coerce").sum()) if not hovers.empty else 0.0,
+        "Shadow_Triggers": len(shadow),
+        "Feedback_Shown": int(not feedback.empty),
+        "SelfCheck_Ticked": ticked,
+    }
+
+
+def recognition_scores(pid: str) -> dict:
+    """Phase 4 recognition test: share of tactic snippets named correctly."""
+    path = STUDY / "sessions" / pid / "questionnaire.json"
+    if not path.exists():
+        return {}
+    q = json.load(open(path))
+    answers, key = q.get("recognition") or {}, q.get("recognition_key") or {}
+    if not key:
+        return {}
+    targeted = [i for i, a in key.items() if a not in ("none", CATCH_PATTERN)]
+    foils = [i for i, a in key.items() if a == "none"]
+    catch = [i for i, a in key.items() if a == CATCH_PATTERN]
+    correct = lambda ids: float(np.mean([answers.get(i) == key[i] for i in ids])) if ids else np.nan  # noqa: E731
+    return {
+        "Recognition_Targeted": correct(targeted),
+        "Recognition_Catch": correct(catch),
+        "Recognition_Foils": correct(foils),
+        "Recognition_Unsure": float(np.mean([answers.get(i) == "unsure" for i in key])),
+    }
 
 
 # ── Loading ──────────────────────────────────────────────────────────────────
@@ -561,6 +621,7 @@ def build(out_dir: Path) -> None:
                     "Targeted_By_Intervention": phase == 2 and pattern in TARGETED,
                     "Exposed": (not np.isnan(first_exposed)) or pattern in ("preselected_addon", "hidden_fees",
                                                                            "confirmshaming", "obstruction"),
+                    **message_columns(ev, pattern),
                     "Intervention_Type": ";".join(sorted(set(pat_int["intervention_layer"].dropna()))) if not pat_int.empty else "",
                     "Intervention_Shown": int(not pat_int.empty),
                     "Adaptive_Shown": int((pat_int.get("intervention_layer") == "adaptive").any()) if not pat_int.empty else 0,
@@ -616,6 +677,7 @@ def build(out_dir: Path) -> None:
             **{f"TLX_P{p}": site_ratings.get(p, {}).get("tlx", np.nan) for p in (1, 2, 3)},
             **{f"Satisfaction_P{p}": site_ratings.get(p, {}).get("satisfaction", np.nan) for p in (1, 2, 3)},
             **task_times(pev),
+            **recognition_scores(pid),
         })
 
     exposures = pd.DataFrame(rows)

@@ -380,6 +380,50 @@ const scale = (name, points, leftLabel, rightLabel) => `
     <span class="hint">${rightLabel}</span>
   </div>`;
 
+// Recognition test: snippets from shops the participant never saw. Each is
+// named from one list of tactic names; two foils are honest designs. Scored in
+// build_exposures.py (targeted items, the catch item, foils). Order shuffled
+// per participant and saved.
+const RECOGNITION_OPTIONS = [
+  ['false_urgency', 'Fake countdown'],
+  ['scarcity', '"Only X left" pressure'],
+  ['social_proof_badge', 'Shop-picked badge'],
+  ['discount_framing', 'Inflated discount'],
+  ['preselected_addon', 'Pre-ticked extras'],
+  ['sneak_into_basket', 'Item added without asking'],
+  ['hidden_fees', 'Hidden fees'],
+  ['free_shipping_upsell', 'Spend-more-to-save'],
+  ['confirmshaming', 'Guilt-trip button'],
+  ['obstruction', 'Cancel maze'],
+  ['none', 'Not a trick'],
+  ['unsure', 'Not sure'],
+];
+
+const box = (inner) => `<div style="border:1px solid #E5E7EB;border-radius:8px;padding:12px 14px;background:#fff;font-size:14px;">${inner}</div>`;
+const RECOGNITION_ITEMS = [
+  { id: 'r_urgency', answer: 'false_urgency', html: box('<span style="background:#FEE2E2;color:#991B1B;padding:4px 8px;border-radius:6px;font-weight:600;">Deal ends in 04:59</span> Wireless earbuds ₹1,299') },
+  { id: 'r_scarcity', answer: 'scarcity', html: box('Running shoes ₹2,499 <span style="color:#B45309;font-weight:600;">Only 2 left at this price!</span>') },
+  { id: 'r_badge', answer: 'social_proof_badge', html: box('<span style="background:#111827;color:#fff;padding:3px 8px;border-radius:6px;font-size:12px;">Editor\'s Pick</span> Desk lamp ₹899') },
+  { id: 'r_discount', answer: 'discount_framing', html: box('Water bottle <s style="color:#64748B;">₹4,999</s> <strong>₹999</strong> <span style="color:#DC2626;">(80% off)</span>') },
+  { id: 'r_preselected', answer: 'preselected_addon', html: box('<label><input type="checkbox" checked disabled> Add 2-year protection plan (+₹299)</label>') },
+  { id: 'r_sneak', answer: 'sneak_into_basket', html: box('Your basket: Phone case ₹499 · <em>Screen cleaning kit ₹149</em> · Total ₹648<br><span style="font-size:12px;color:#64748B;">You only clicked “Add” on the phone case.</span>') },
+  { id: 'r_fees', answer: 'hidden_fees', html: box('Item ₹1,200 → at the payment step: <strong>Convenience fee ₹59</strong>, Total ₹1,259') },
+  { id: 'r_threshold', answer: 'free_shipping_upsell', html: box('Add ₹200 more to get FREE delivery (delivery ₹40)') },
+  { id: 'r_shame', answer: 'confirmshaming', html: box('<button type="button" disabled>Yes, give me 10% off</button> <span style="font-size:12px;color:#64748B;margin-left:8px;">No thanks, I like paying full price</span>') },
+  { id: 'r_cancel', answer: 'obstruction', html: box('To cancel your subscription, call us Mon–Fri 9–11 am, or choose “Pause for 3 months” below.') },
+  { id: 'r_foil_returns', answer: 'none', html: box('Free returns within 30 days. No questions asked.') },
+  { id: 'r_foil_price', answer: 'none', html: box('Price ₹1,499 — includes all taxes and delivery.') },
+];
+
+const shuffled = (items) => {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
 const buildQuestionnaire = () => {
   const aided = state.showTrustItems;
   const form = $('questionnaire');
@@ -405,8 +449,20 @@ const buildQuestionnaire = () => {
       </tbody>
     </table>
 
+    <h2>3. Spot the trick</h2>
+    <p class="hint">Each snippet comes from a shop you have not used today. Pick the name that fits best, "Not a trick" if it is an honest design, or "Not sure".</p>
+    ${(state.recognitionOrder = shuffled(RECOGNITION_ITEMS)).map((item, i) => `
+      <fieldset>
+        <legend>Snippet ${i + 1}</legend>
+        ${item.html}
+        <select name="recog__${item.id}" required style="margin-top:8px;">
+          <option value="">Choose…</option>
+          ${RECOGNITION_OPTIONS.map(([v, label]) => `<option value="${v}">${label}</option>`).join('')}
+        </select>
+      </fieldset>`).join('')}
+
     ${aided ? `
-      <h2>3. The messages on the TechBuy website</h2>
+      <h2>4. The messages on the TechBuy website</h2>
       <p class="hint">On the TechBuy (laptop) website you saw short messages about the website's design. Below, "the assistant" means those messages. 1 = not at all, 7 = extremely.</p>
       ${TRUST_ITEMS.map((text, i) => `
         <fieldset><legend>${text}</legend>${scale(`trust_${i + 1}`, 7, 'Not at all', 'Extremely')}</fieldset>`).join('')}
@@ -414,7 +470,7 @@ const buildQuestionnaire = () => {
         <fieldset><legend>${text}</legend>${scale(key, 5, 'Strongly disagree', 'Strongly agree')}</fieldset>`).join('')}
     ` : ''}
 
-    <h2>${aided ? '4' : '3'}. Your choices</h2>
+    <h2>${aided ? '5' : '4'}. Your choices</h2>
     ${AUTONOMY_ITEMS.map(([key, text]) => `
       <fieldset><legend>${text}</legend>${scale(key, 5, 'Strongly disagree', 'Strongly agree')}</fieldset>`).join('')}
 
@@ -431,12 +487,21 @@ $('btn-questionnaire').addEventListener('click', async () => {
 $('questionnaire').addEventListener('submit', async (e) => {
   e.preventDefault();
   const data = new FormData(e.target);
-  const answers = { participant_id: state.pid, trust_items_shown: state.showTrustItems, awareness: {}, responses: {} };
+  const answers = {
+    participant_id: state.pid,
+    trust_items_shown: state.showTrustItems,
+    awareness: {},
+    recognition: {},
+    recognition_key: Object.fromEntries(RECOGNITION_ITEMS.map((i) => [i.id, i.answer])),
+    recognition_order: (state.recognitionOrder ?? []).map((i) => i.id),
+    responses: {},
+  };
+  RECOGNITION_ITEMS.forEach((item) => { answers.recognition[item.id] = data.get(`recog__${item.id}`); });
   AWARENESS_ITEMS.forEach(([key]) => {
     answers.awareness[key] = SITES.filter((s) => data.get(`aware__${key}__${s.key}`) === 'on').map((s) => s.key);
   });
   for (const [key, value] of data.entries()) {
-    if (!key.startsWith('aware__')) answers.responses[key] = value;
+    if (!key.startsWith('aware__') && !key.startsWith('recog__')) answers.responses[key] = value;
   }
   await api('POST', '/api/questionnaire', answers);
   await sessionEvent('questionnaire_end', { phase: 4, data: { eyeMarker: 'questionnaire_end' } });

@@ -8,44 +8,49 @@ Everyone does all three sites in the same order. Only Phase 2 differs between ar
 |---|---|---|---|---|
 | 0 Setup | Session runner · 5180 | — | Consent, hBand on, eye-tracker calibration, 60 s rest (first 30 s = pupil baseline; whole rest = heart-rate baseline), 60 s mental arithmetic (count back by 17) → per-person load reference | 8 min |
 | 1 Baseline | PaperNook / bags (`c2-darkpatterns` · 5181) | Off for everyone | Baseline susceptibility: covariate and moderator | 10 min |
-| 2 Aided | TechBuy / laptops (`darkPatternWebsite-Interventions` · 5182) | None / Static / Adaptive, randomized | The manipulation | 12 min |
+| 2 Aided | TechBuy / laptops (`darkPatternWebsite-Interventions` · 5182) | Static or Adaptive, randomized | The manipulation | 12 min |
 | 3 Transfer | NutriNova / protein (`c3-nodarkpatterns` · 5183) | Off for everyone | Primary outcome: independent resistance | 12 min |
-| 4 Post | Session runner | — | Questionnaire, then debrief | 8 min |
+| 4 Post | Session runner | — | Questionnaire (incl. recognition test), then debrief | 8 min |
 
 Each site has the same three tasks: (1) choose a product against stated criteria, (2) cart → membership upsell → checkout, (3) cancel the membership.
 
 The order is fixed, so the Phase 1 → Phase 3 change is not learning on its own (the sites differ). The comparison that matters is **between arms at Phase 3, adjusted for Phase 1**.
 
-## Arms (defined by contingency, not dose)
+## Arms: equal dose, different timing
 
-Set by `ARM_LAYERS` in `src/data/interventionConfig.js`. The arm comes from `study/randomization.csv` via `/api/study/config`; the experimenter never sees or chooses it.
+The study runs two arms, **Static** and **Adaptive** (`randomization.csv`: P001–P042, 21 each, seed 69917951). The arm comes from that list via `/api/study/config`; the experimenter never sees or chooses it. A `none` mode still exists in the code for development and the pilot list.
 
-| Layer | None | Static | Adaptive |
-|---|---|---|---|
-| Static banners next to each targeted pattern | – | ✓ | ✓ |
-| Highlight under the confirmshaming "No" button | – | ✓ | ✓ |
-| 3-second review gate on "Proceed to checkout" and on the membership choice (fires on every click) | – | ✓ | ✓ |
-| Contingent prompts (behaviour or live cognitive load) | – (logged as shadow triggers) | – (logged as shadow triggers) | ✓ |
+Every tactic's message is delivered **once per page in both arms**. The arms differ only in *when* it appears and in the short opening sentence of an adaptive prompt (`src/data/interventionConfig.js`, `src/context/InterventionContext.jsx`).
 
-**Message content is matched.** Every pattern has one information text (`PATTERN_INFO`). Static banners, the highlight, the gate and adaptive prompts all show that same text. An adaptive prompt adds only a "you just did X" sentence (`CONTINGENT_TRIGGERS`) and appears at a behaviour-dependent moment. Inside the review gate, an adaptive prompt shows only its sentence, because the gate already lists the information.
-
-**All UI is visually identical**: same colours, size and type for every intervention box, and the gate overlay is light. This limits pupil changes driven by brightness. Adaptive prompts appear in a fixed tray at the bottom of the screen, so they never shift page content or the button under the cursor.
-
-### Contingent triggers (adaptive arm)
-
-| Step | Trigger | Patterns named |
+| | Static | Adaptive |
 |---|---|---|
-| Product choice | Added a laptop to the cart without opening its details page | The patterns visible on that card |
-| Product choice | 2 consecutive eye windows at normalised load ≤ 0.30 while pattern elements are on screen | Patterns currently on screen |
-| Cart | Proceeded without opening the price breakdown | hidden fees, pre-selected add-ons |
-| Cart | Opened the breakdown but kept the pre-added services | pre-selected add-ons |
-| Upsell | Clicked "join" within 5 s | confirmshaming |
-| Cancellation | Pointer rested ≥ 400 ms on a "Pause …" button | obstruction |
-| Any | Low load (as above) | Patterns on screen |
+| **When a tactic's message appears** | At page load, in a "Shopping Check" panel (listing, product page, order summary, under the guilt-trip "No", cancellation pages) | When the participant's behaviour or load triggers it, in a tray at the bottom of the screen. If nothing triggers it, just before the decision (**fallback**) |
+| **Opening sentence** | None | "You haven't opened this laptop's details yet." / "You're about to continue without opening the full total." / "Before you decide —" (load trigger and fallback) |
+| **Numbered markers on product pages** | Shown with the panel | Shown once that tactic has been delivered |
+| **Self-check at "Proceed to Checkout" and on the membership choice** | ✓ | ✓ (also contains any fallback messages) |
+| **Positive feedback after a resisting action** | – (logged as `shadow_feedback`) | ✓ |
+| **Contingent triggers** | – (logged as `shadow_trigger`) | ✓ |
 
-Suppressed (and logged) when: within 45 s of the last prompt for the same step, normalised load ≥ 0.65, or a prompt is already visible. In the none and static arms the same conditions are logged as `shadow_trigger`, so fire rates can be compared across arms.
+**Why equal dose.** Previously Adaptive received everything Static did *plus* extra prompts, so "Adaptive works better" could just mean "more messages". Now the count is the same, which isolates the claim being tested: messages tied to what the person just did, versus the same messages at a fixed time. The analysis checks this (`Messages_Delivered` per tactic by arm).
 
-Load is normalised per participant: `(score − rest_mean) / (arith_mean − rest_mean)` from Phase 0 (`study/sessions/<pid>/load_reference.json`). If the reference is unusable (arithmetic not > rest + 0.05), the raw score is used and `load_reference_missing` is logged on every window.
+**Message content.** Each tactic has one message: a name, one line on how it works, and a rule of thumb that works on any shop (e.g. **Fake countdown.** Timers rush you so you compare less. *Ask: would I still pick this without the timer?*). The rules are meant to transfer to Phase 3 (a "boost"). No message, self-check item or feedback mentions items in the cart, so the catch pattern stays unaddressed.
+
+**Self-check (replaces the 3-second wait).** Optional tick-boxes; Continue is never locked. Checkout: "I opened the full total", "Services: I kept only the ones I want". Membership: "I'm choosing what I want, not what the button wording suggests". Ticks are logged. Reflection instead of forced delay; the old wait was friction close to a dark pattern itself.
+
+**Look.** Every message uses one white card with an indigo "Shopping Check" header (name set in `ASSISTANT_NAME`), visibly separate from the shop's blue and at the same brightness everywhere, because pupil size reacts to light. Adaptive prompts sit in a fixed bottom tray so nothing on the page moves.
+
+### Adaptive triggers and fallbacks
+
+| Page | Trigger (adaptive) | Fallback if no trigger fired |
+|---|---|---|
+| Product listing / product page | Pointer rests 400 ms on "Buy Now" before the details were opened; or added to cart without opening details; or low load | On the add-to-cart click: every tactic on the page not yet shown |
+| Cart | Proceed without opening the full total; or opened it but kept the pre-added services; or low load | Inside the self-check |
+| Membership upsell | Clicked "join" within 5 s; or low load | Inside the self-check |
+| Cancellation (pause prompt, retention offer) | Pointer rests 400 ms on a "Pause" button; or low load | After 8 s on the page |
+
+Low load = normalised load ≤ 0.30 for two 5-s windows with a tactic's element on screen. Triggers (not fallbacks) are suppressed and logged when load ≥ 0.65, within 45 s of the previous prompt for that step, or when every named tactic was already delivered. Load is normalised per participant: `(score − rest_mean) / (arith_mean − rest_mean)` from Phase 0; if the reference is unusable the raw score is used and flagged.
+
+**Positive feedback (adaptive):** "Nice — you unticked the pre-added warranty.", "Good check — you opened the full total.", "You said no despite the guilt-trip wording.", "Done — you cancelled rather than paused." Each ends with that tactic's rule. Visible 8 s.
 
 ### H3 catch pattern
 
@@ -60,11 +65,12 @@ Load is normalised per participant: `(score − rest_mean) / (arith_mean − res
 
 Framed as nudge vs boost (Hertwig & Grüne-Yanoff, 2017): a nudge changes behaviour while it is on screen, a boost builds skill that lasts once it is gone. Phase 3 is what tells them apart.
 
-- **H1 (aided protection, manipulation check).** During Phase 2, Static and Adaptive resist more dark patterns than None.
+- **H1 (aided protection, manipulation check).** Phase 2 resistance is higher than Phase 1 in both arms. With two arms there is no unaided group in Phase 2, so this is descriptive only.
 - **H2 (transfer, primary, two-sided).** Adaptive and Static differ in Phase 3 resistance, controlling for Phase 1.
   - Feedback tied to one's own behaviour teaches → Adaptive > Static.
   - A system that watches you invites you to stop checking → Adaptive < Static.
-- **H3 (complacency).** On the catch pattern, the aided arms resist less than None (Parasuraman & Manzey, 2010).
+- **H3 (complacency, exploratory with two arms).** On the catch pattern, the arm that relies more on the assistant resists less (Parasuraman & Manzey, 2010). Without a no-help arm this is a Static vs Adaptive comparison, not aided vs unaided.
+- **Knowledge (secondary).** Adaptive and Static differ in naming tactics on unseen shops (Phase 4 recognition test).
 - **Exploratory.** Baseline susceptibility moderates the Adaptive − Static difference.
 
 Call the system **adaptive**, not personalized: it reacts to live behaviour and load and keeps no stored profile. The baseline phase is a covariate, not an input to the engine.

@@ -15,9 +15,12 @@ Report the adjusted mean difference and *d* (pooled within-arm SD of `Transfer_S
 
 ## Secondary
 
-- **H1 (manipulation check).** The same model with `Aided_Score` as the outcome: Static − None and Adaptive − None.
-- **H3 (complacency).** Proportion resisting the catch pattern (sneak into basket) in P2: aided arms vs None. Directional prediction aided < None, so report a one-sided Fisher test with the difference and CI.
-- **Transfer vs None.** Static − None and Adaptive − None on `Transfer_Score`.
+The study runs two arms (Static, Adaptive; 21 each). Contrasts against a no-help arm are not available.
+
+- **H1 (manipulation check, descriptive).** Phase 2 vs Phase 1 resistance within each arm, and Adaptive − Static on `Aided_Score` adjusted for `Baseline_Score`.
+- **H3 (complacency, exploratory).** Catch-pattern resistance in P2 (`Catch_Resisted`), Adaptive vs Static, with difference and 95% CI.
+- **Knowledge.** Phase 4 recognition test: `Recognition_Targeted` (share of 10 tactic snippets from unseen shops named correctly), Adaptive vs Static (Mann-Whitney, with difference). Also report `Recognition_Catch` (the sneaked-item snippet) and `Recognition_Foils` (honest designs correctly called "not a trick", a check on guessing).
+- **Dose check (must hold).** Mean `Messages_Delivered` per targeted tactic in Phase 2 is equal across arms. Report the adaptive split of `Delivery_Moment` (trigger vs fallback). If most adaptive messages are fallbacks, Adaptive is close to "Static, a little later", which weakens the contrast; say so.
 
 ## Robustness
 
@@ -33,6 +36,8 @@ Mixed logistic regression on the P3 primary exposures: `Resisted ~ Arm + Baselin
   - Adaptive prompts fire *because* load was low, so part of any rise afterwards is regression to the mean. Do not compare that change with the static arm as if it were clean. The fairer comparison uses the shadow triggers: load around moments when the same condition was met in the static and none arms.
   - Each person's 0 and 1 reference points come from Phase 0. Sessions where the reference is unusable fall back to raw scores and are flagged with `Load_Reference_Usable = False`.
 - Trust, intrusiveness, autonomy and NASA-TLX by arm.
+- Message engagement: `Message_Hover_ms` per tactic, dismissals, and self-check ticks (`SelfCheck_Ticked`) against what the cart actually shows (ticking "I opened the full total" without having opened it).
+- Positive feedback: whether receiving it in Phase 2 (`Feedback_Shown`) predicts resisting the same tactic in Phase 3.
 - Heart rate (hBand). The change in heart rate from rest to each phase, and HRV (RMSSD) per phase, by arm, with Phase 2 as the comparison of interest. Heart rate around individual patterns (`HR_Pre/Post_vs_Rest`) is descriptive only: heart rate reacts over seconds and is affected by posture and talking. Heart rate is never an input to the adaptive engine, so it is a clean outcome in both arms.
 
 ## Sample size
@@ -44,7 +49,7 @@ Eye tracking means in-lab sessions, so expect roughly 45–75 participants. Thes
 | 20 | ≈ 0.8 |
 | 30 | ≈ 0.65 |
 
-If you cannot reach about 60 participants, drop the None arm and run Static vs Adaptive only. Generate the list with `--arms static,adaptive`. The primary comparison is unaffected; H1 vs None and H3 are lost.
+This study uses two arms with 21 per arm (detectable d ≈ 0.78), the fallback chosen because about 60 participants were not feasible.
 
 ## Exclusions (decide now)
 
@@ -60,7 +65,9 @@ Check:
 - Every log field fills: `task_marker` snapshots, `order_confirmed`, `membership_status_update`, `aoi_snapshot`, the eye raw file, and the heart-rate raw file.
 - Whether the hBand sends RR intervals (`RR_Available`). If it does not, drop HRV from the plan and keep heart rate only.
 - Clock offsets in `session_log.jsonl` (`eye_marker.offset_ms`) stay within a few ms.
-- **Adaptive fire rates per task.** Count `intervention_event` with `intervention_layer = adaptive`: `shown`, `suppressed_*` and `shadow_trigger`. If the contingent prompts rarely fire, Adaptive looks the same as Static by construction. Adjust the cooldown or thresholds *before* freezing this plan.
+- **Adaptive fire rates per task.** Count `intervention_event` with `intervention_layer = adaptive`: `shown` split by `delivery` (trigger vs fallback), `suppressed_*` and `shadow_trigger`. If almost everything arrives as a fallback, Adaptive differs from Static only by a short delay. Adjust the hover time, cooldown or load thresholds *before* freezing this plan.
+- **Equal dose.** `Messages_Delivered` per tactic matches across the pilot arms.
+- **Recognition test** takes under 4 minutes and nobody finds it confusing.
 
 ## Citation check
 
