@@ -30,7 +30,11 @@ const PriceBreakdown = ({
   return (
     <div className="space-y-4 mb-6">
       <div className="p-1">
-        <div className="flex items-center justify-between">
+        <div
+          className="flex items-center justify-between"
+          data-aoi-id="dp-hidden-fees-total"
+          data-pattern-type="hidden_fees"
+        >
           <div className="flex items-center gap-2">
             <span className="text-textMain text-xl font-semibold">Current Total</span>
             <button
@@ -59,16 +63,21 @@ const PriceBreakdown = ({
               <span>Price After Discount</span>
               <span>₹{priceAfterDiscount.toFixed(2)}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between" data-aoi-id="dp-hidden-fees-shipping" data-pattern-type="hidden_fees">
               <span>Shipping Charges</span>
               <span>₹{shippingCharges.toFixed(2)}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between" data-aoi-id="dp-hidden-fees-platform" data-pattern-type="hidden_fees">
               <span>Platform Fees</span>
               <span>₹{platformFees.toFixed(2)}</span>
             </div>
             {addOns.map((addOn) => (
-              <div key={addOn.key} className="flex items-center justify-between gap-3">
+              <div
+                key={addOn.key}
+                className="flex items-center justify-between gap-3"
+                data-aoi-id={`dp-preselected-addon-${addOn.key}`}
+                data-pattern-type="preselected_addon"
+              >
                 <span>{addOn.name}</span>
                 <div className="flex items-center gap-3">
                   <span>₹{addOn.price.toFixed(2)}</span>

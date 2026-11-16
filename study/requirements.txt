@@ -1,0 +1,6 @@
+# Python packages for the recorders and the analysis
+numpy        # eyetracker.py, analysis
+pylsl        # optional: also streams gaze/HR to Lab Streaming Layer
+bleak        # hBand heart-rate band over Bluetooth LE (heartrate/hrband.py)
+pandas       # analysis
+scipy        # analysis

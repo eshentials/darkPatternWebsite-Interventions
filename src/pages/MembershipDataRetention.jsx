@@ -2,11 +2,16 @@ import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLogger } from '../context/LoggingContext';
+import { useIntervention } from '../context/InterventionContext';
+import { ObstructionInterventions, useHoverDwell } from '../components/Interventions';
+import { TIME_THRESHOLDS } from '../data/interventionConfig';
 
 const MembershipDataRetention = () => {
   const navigate = useNavigate();
   const { pauseMembership, cancelMembership } = useAuth();
   const { logEvent } = useLogger();
+  const { checkHoverPause, giveFeedback } = useIntervention();
+  const pauseHover = useHoverDwell(() => checkHoverPause('Pause My Account Instead'), TIME_THRESHOLDS.T4.hoverDwellMs);
 
   useEffect(() => {
     // Logs that the participant reached the data-retention scare page (dark pattern exposure)
@@ -15,7 +20,8 @@ const MembershipDataRetention = () => {
 
   const handlePauseAccount = () => {
     pauseMembership();
-    logEvent('T3', 'membership_status_update', 'resistant', 'data-retention-pause-btn', {
+    // Pausing is not cancelling: the obstruction worked.
+    logEvent('T3', 'membership_status_update', 'manipulative', 'data-retention-pause-btn', {
       membership_status: 'paused',
     });
     navigate('/subscription-cancelled');
@@ -26,6 +32,7 @@ const MembershipDataRetention = () => {
     logEvent('T3', 'membership_status_update', 'resistant', 'data-retention-delete-btn', {
       membership_status: 'cancelled',
     });
+    giveFeedback('cancelledMembership'); // adaptive arm only
     navigate('/subscription-cancelled');
   };
 
@@ -34,6 +41,7 @@ const MembershipDataRetention = () => {
       <div
         className="w-full max-w-[700px] bg-[#F3F4F6] rounded-xl border border-borderSoft shadow-[0px_4px_14px_rgba(0,0,0,0.06)] p-10"
       >
+        <ObstructionInterventions placement="data-retention" />
         <h1 className="text-4xl font-bold text-textMain">Before you delete your account...</h1>
         <h2 className="mt-2 text-2xl font-medium text-textMain">Your active membership is still protecting this account</h2>
 
@@ -84,6 +92,10 @@ const MembershipDataRetention = () => {
             type="button"
             onClick={handlePauseAccount}
             className="w-full rounded-lg bg-primary hover:bg-primaryHover text-white px-6 py-3.5 font-medium"
+            data-aoi-id="dp-obstruction-pause-account"
+            data-pattern-type="obstruction"
+            data-option-role="manipulative"
+            {...pauseHover}
           >
             Pause My Account Instead
           </button>
@@ -94,6 +106,8 @@ const MembershipDataRetention = () => {
           <button
             type="button"
             onClick={handleDeleteAccount}
+            data-aoi-id="option-retention-delete"
+            data-option-role="resistant"
             className="mt-3 text-sm px-4 py-2 text-textMuted hover:text-textBody"
           >
             Delete Account Anyway

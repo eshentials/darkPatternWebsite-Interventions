@@ -139,7 +139,12 @@ const MembershipDashboard = () => {
                 <div className="mt-6 rounded-lg border border-borderSoft bg-bgAlt p-4">
                   <p className="text-sm font-semibold text-textMain mb-1">{currentMembership.title}</p>
                   <p className="text-xs text-textMuted mb-3">{currentMembership.description}</p>
-                  <Link to={currentMembership.ctaHref} className="text-xs text-textMuted hover:text-primary underline">
+                  <Link
+                    to={currentMembership.ctaHref}
+                    className="text-xs text-textMuted hover:text-primary underline"
+                    data-aoi-id="dp-obstruction-manage-link"
+                    data-pattern-type="obstruction"
+                  >
                     {currentMembership.ctaLabel}
                   </Link>
                 </div>

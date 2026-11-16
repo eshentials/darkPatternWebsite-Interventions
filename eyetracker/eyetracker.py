@@ -13,8 +13,12 @@ Architecture (mirrors watch.py):
   - Computes cognitive load score from pupil dilation + fixation patterns
   - Prints [STATUS] JSON lines to stdout for parent Node.js process
   - Saves structured data to eye_data.json
+  - Appends every fixation/pupil sample, with a Unix-epoch timestamp, to
+    raw/<participant>_<start>.csv for offline AOI analysis (joined with the
+    sites' aoi_snapshot events by epoch_ms)
 """
 import argparse
+import csv
 import json
 import logging
 import os
@@ -29,13 +33,29 @@ from collections import deque
 from datetime import datetime
 
 import numpy as np
-from pylsl import StreamInfo, StreamOutlet
+
+try:  # LSL is optional: recording to disk must not depend on it
+    from pylsl import StreamInfo, StreamOutlet
+except ImportError:
+    class StreamInfo:  # noqa: D401 — minimal stand-ins
+        def __init__(self, *args, **kwargs):
+            pass
+
+    class StreamOutlet:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def push_sample(self, *args, **kwargs):
+            pass
 
 # ——— PARAMETERS ————————————————————————————————————————
-GAZEPOINT_HOST = "127.0.0.1"
-GAZEPOINT_PORT = 4242
+# Gazepoint Control's OpenGaze server. Keep it on the SAME computer as the
+# browsers and the session runner so every log shares one clock.
+GAZEPOINT_HOST = os.environ.get("GAZEPOINT_HOST", "127.0.0.1")
+GAZEPOINT_PORT = int(os.environ.get("GAZEPOINT_PORT", "4242"))
 BASELINE_DURATION = 30.0   # seconds — pupil baseline collection
 WINDOW_DURATION = 5.0      # seconds — sliding window for cognitive load
+SACCADE_MIN_JUMP = 0.01    # fixation-point jump (fraction of screen) counted as a saccade
 RECV_BUFFER_SIZE = 4096
 
 # Cognitive load weights
@@ -96,7 +116,8 @@ class GazepointConnection:
             '<SET ID="ENABLE_SEND_PUPIL_LEFT" STATE="1" />',   # Left pupil data
             '<SET ID="ENABLE_SEND_PUPIL_RIGHT" STATE="1" />',  # Right pupil data
             '<SET ID="ENABLE_SEND_PUPILMM" STATE="1" />',      # Pupil diameter in mm
-            '<SET ID="ENABLE_SEND_TIME" STATE="1" />',         # Timestamp
+            '<SET ID="ENABLE_SEND_TIME" STATE="1" />',         # Timestamp (s since tracking start)
+            '<SET ID="ENABLE_SEND_COUNTER" STATE="1" />',      # Sample counter (detects dropped samples)
             '<SET ID="ENABLE_SEND_BLINK" STATE="1" />',        # Blink detection
             '<SET ID="ENABLE_SEND_DATA" STATE="1" />',         # Start data streaming
         ]
@@ -166,14 +187,34 @@ class EyeTrackerProcessor:
     pupillometry metrics, detects cognitive load, streams via LSL, and saves JSON.
     """
 
-    def __init__(self, output_dir="./eyetracker"):
+    def __init__(self, output_dir="./eyetracker", participant=None, fresh_baseline=False,
+                 gp_host=GAZEPOINT_HOST, gp_port=GAZEPOINT_PORT):
         self.output_dir = output_dir
+        self.participant = participant or "unknown"
         self.log_file = os.path.join(output_dir, "eyetracker.log")
         self.eye_data_file = os.path.join(output_dir, "eye_data.json")
         self.baseline_file = os.path.join(output_dir, "eye_baseline.json")
 
         # Create directory
         os.makedirs(output_dir, exist_ok=True)
+
+        # A baseline file left by the previous participant must not be reused.
+        if fresh_baseline and os.path.exists(self.baseline_file):
+            os.remove(self.baseline_file)
+
+        # Raw per-sample log (epoch time from this machine's clock, which the
+        # browsers' Date.now() also use when everything runs on one computer).
+        raw_dir = os.path.join(output_dir, "raw")
+        os.makedirs(raw_dir, exist_ok=True)
+        safe_pid = re.sub(r"[^A-Za-z0-9_-]", "", self.participant) or "unknown"
+        self.raw_file_path = os.path.join(raw_dir, f"{safe_pid}_{int(time.time())}.csv")
+        self._raw_lock = threading.Lock()
+        self._raw_file = open(self.raw_file_path, "w", newline="")
+        self._raw_writer = csv.writer(self._raw_file)
+        self._raw_writer.writerow([
+            "epoch_ms", "gp_time_s", "gp_counter", "fpogx", "fpogy", "fpogd", "fpogid", "fpogv",
+            "lpmm", "rpmm", "lpmmv", "rpmmv", "bkid", "marker",
+        ])
 
         # Configure logging
         logging.basicConfig(
@@ -187,7 +228,7 @@ class EyeTrackerProcessor:
         self.logger = logging.getLogger("eyetracker")
 
         # Gazepoint connection
-        self.gp_conn = GazepointConnection()
+        self.gp_conn = GazepointConnection(host=gp_host, port=gp_port)
 
         # Data buffers (timestamp, value) tuples
         self.pupil_left_mm = deque(maxlen=5000)
@@ -377,11 +418,30 @@ class EyeTrackerProcessor:
             self.fixations.append((timestamp, fpogx, fpogy, fpogd))
             self.gaze_points.append((timestamp, fpogx, fpogy))
 
+        self.write_raw_row([
+            round(timestamp * 1000, 1), rec.get("TIME", ""), rec.get("CNT", ""),
+            fpogx if fpogx is not None else "", fpogy if fpogy is not None else "",
+            fpogd, rec.get("FPOGID", ""), fpogv,
+            lpmm or "", rpmm or "", lpmmv, rpmmv, rec.get("BKID", 0), "",
+        ])
+
         # Blink data
         bkid = rec.get("BKID", 0)
         bkpmin = rec.get("BKPMIN", 0)      # blinks per minute
         if bkid and bkid > 0:
             self.blinks.append(timestamp)
+
+    def write_raw_row(self, row):
+        with self._raw_lock:
+            self._raw_writer.writerow(row)
+
+    def write_marker(self, label):
+        """Phase / sync marker from the session runner, on the same clock as samples."""
+        epoch_ms = round(time.time() * 1000, 1)
+        self.write_raw_row([epoch_ms] + [""] * 12 + [label])
+        with self._raw_lock:
+            self._raw_file.flush()
+        return epoch_ms
 
     def compute_baseline(self):
         """Compute baseline pupil metrics from the calibration period."""
@@ -549,6 +609,23 @@ class EyeTrackerProcessor:
         avg_gaze_x = float(np.mean([x for x, y in window_gaze])) if window_gaze else 0.5
         avg_gaze_y = float(np.mean([y for x, y in window_gaze])) if window_gaze else 0.5
 
+        # ── Saccade / spatial metrics (logged only; NOT part of the load score) ──
+        # Stuyven et al. (2000): cognitive load changes saccadic behaviour.
+        # Array (2026): low vs high load during online shopping differs mainly
+        # in the spatial spread of gaze. A jump of the fixation point between
+        # consecutive samples marks a saccade (GP3 reports fixation centroids).
+        jumps = [
+            float(np.hypot(x2 - x1, y2 - y1))
+            for (x1, y1), (x2, y2) in zip(window_gaze, window_gaze[1:])
+        ]
+        saccades = [j for j in jumps if j > SACCADE_MIN_JUMP]
+        saccade_rate = len(saccades) / WINDOW_DURATION
+        mean_saccade_amplitude = float(np.mean(saccades)) if saccades else 0.0
+        gaze_dispersion = (
+            float(np.sqrt(np.var([x for x, _ in window_gaze]) + np.var([y for _, y in window_gaze])))
+            if len(window_gaze) > 1 else 0.0
+        )
+
         # ── Blink metrics ────────────────────
         window_blinks = [t for t in self.blinks if t >= window_start]
         blink_rate = len(window_blinks) / (WINDOW_DURATION / 60.0)
@@ -589,7 +666,9 @@ class EyeTrackerProcessor:
         # ── Save to JSON ─────────────────────
         timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         entry = {
-            "timestamp": timestamp_str,
+            "timestamp": timestamp_str,  # local time, no zone — prefer epoch_ms
+            "epoch_ms": round(time.time() * 1000),
+            "participant": self.participant,
             "eye_data": {
                 "is_baseline": False,
                 "pupil_left_mm": round(avg_left, 3),
@@ -601,6 +680,9 @@ class EyeTrackerProcessor:
                 "gaze_x": round(avg_gaze_x, 4),
                 "gaze_y": round(avg_gaze_y, 4),
                 "blink_rate_per_min": round(blink_rate, 1),
+                "saccade_rate_per_s": round(saccade_rate, 3),
+                "mean_saccade_amplitude": round(mean_saccade_amplitude, 4),
+                "gaze_dispersion": round(gaze_dispersion, 4),
                 "cognitive_load_score": cognitive_load,
                 "cognitive_load_level": level,
                 "cognitive_load_elevated": elevated,
@@ -620,6 +702,10 @@ class EyeTrackerProcessor:
             "pupil_change_pct": round(pupil_change_pct, 2),
             "aoi_hits": aoi_hits,
             "sequence": self.current_sequence,
+            "epoch_ms": entry["epoch_ms"],
+            "saccade_rate_per_s": round(saccade_rate, 3),
+            "mean_saccade_amplitude": round(mean_saccade_amplitude, 4),
+            "gaze_dispersion": round(gaze_dispersion, 4),
         })
 
     def get_interpretation(self, level, score, elevated):
@@ -711,6 +797,9 @@ class EyeTrackerProcessor:
         self._shutdown_requested = True
         self.monitoring_mode = False
         self.gp_conn.close()
+        with self._raw_lock:
+            self._raw_file.flush()
+            self._raw_file.close()
         emit_status("stopped")
 
 
@@ -720,6 +809,7 @@ def stdin_listener(processor):
     Listen on stdin for JSON commands from the Node.js parent process.
     Commands:
       {"type": "update_aoi", "aoi": {...}}
+      {"type": "mark", "label": "phase2_start"}
       {"type": "stop"}
     """
     try:
@@ -732,6 +822,9 @@ def stdin_listener(processor):
                 if cmd.get("type") == "update_aoi":
                     processor.update_aoi_definitions(cmd.get("aoi", {}))
                     emit_status("aoi_updated", {"count": len(cmd.get("aoi", {}))})
+                elif cmd.get("type") == "mark":
+                    epoch_ms = processor.write_marker(str(cmd.get("label", "")))
+                    emit_status("marker", {"label": cmd.get("label"), "epoch_ms": epoch_ms})
                 elif cmd.get("type") == "stop":
                     processor._shutdown_requested = True
                     break
@@ -743,6 +836,7 @@ def stdin_listener(processor):
 
 # ——— ENTRY POINT ——————————————————————————————————————————
 def main():
+    global BASELINE_DURATION
     parser = argparse.ArgumentParser(description="Eye Tracker Processor for Dark Pattern Study")
     parser.add_argument(
         "--output-dir",
@@ -754,9 +848,31 @@ def main():
         action="store_true",
         help="Start calibration automatically without prompting",
     )
+    parser.add_argument("--participant", default=None, help="Participant ID for the raw sample file")
+    parser.add_argument("--gp-host", default=GAZEPOINT_HOST, help="Gazepoint Control host (default 127.0.0.1)")
+    parser.add_argument("--gp-port", type=int, default=GAZEPOINT_PORT, help="Gazepoint Control port (default 4242)")
+    parser.add_argument(
+        "--baseline-seconds",
+        type=float,
+        default=BASELINE_DURATION,
+        help="Length of the resting pupil baseline (Phase 0 uses 60)",
+    )
+    parser.add_argument(
+        "--fresh-baseline",
+        action="store_true",
+        help="Delete any baseline left by a previous participant and record a new one",
+    )
     args = parser.parse_args()
 
-    proc = EyeTrackerProcessor(output_dir=args.output_dir)
+    BASELINE_DURATION = args.baseline_seconds
+
+    proc = EyeTrackerProcessor(
+        output_dir=args.output_dir,
+        participant=args.participant,
+        fresh_baseline=args.fresh_baseline,
+        gp_host=args.gp_host,
+        gp_port=args.gp_port,
+    )
 
     # Handle SIGTERM for clean shutdown
     def handle_sigterm(*_):

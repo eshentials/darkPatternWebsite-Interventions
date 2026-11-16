@@ -3,27 +3,28 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useIntervention } from '../context/InterventionContext';
-import { StaticIntervention, PersonalizedIntervention } from './Interventions';
-import { getInterventionText } from '../data/interventionConfig';
+import { PatternMarker, useHoverDwell } from './Interventions';
+import { TIME_THRESHOLDS } from '../data/interventionConfig';
+import { getProductPatterns, meetsTask1Criteria } from '../data/interventionConfig';
 
 const ProductCard = ({ product }) => {
   const { addToCart } = useCart();
   const { logEvent } = useLogger();
-  const {
-    checkIntervention,
-    activeInterventions,
-    dismissIntervention,
-    addSignal,
-    canShowIntervention,
-    checkAddWithoutRead,
-    wasProductViewed,
-  } = useIntervention();
+  const { checkAddWithoutRead, checkHoverBuy, wasProductViewed } = useIntervention();
   const navigate = useNavigate();
   const [showAdded, setShowAdded] = useState(false);
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [taskTimer, setTaskTimer] = useState(product.darkPatternRating === 4 ? 59 : 179);
-  const task1StaticText = getInterventionText('T1', 'static');
   const hasLoggedTaskStart = useRef(false);
+  const isTaskProduct = product.category === 'Laptops';
+  const productPatterns = isTaskProduct ? getProductPatterns(product) : [];
+  // Scarcity is only shown on the details page, not on the card.
+  const cardPatterns = productPatterns.filter((p) => p !== 'scarcity');
+  // Adaptive arm: pointer resting on "Buy Now" before the details were opened.
+  const buyHover = useHoverDwell(() => checkHoverBuy(product, cardPatterns), TIME_THRESHOLDS.T1.hoverDwellMs);
+  const marker = (pattern) => (cardPatterns.includes(pattern)
+    ? <PatternMarker pattern={pattern} placement={`card-${product.id}`} />
+    : null);
 
   const isPremiumProduct = product.name.toLowerCase().includes('laptop') && product.name.toLowerCase().includes('pro');
   const hasBestsellerBadge = product.darkPatternRating === 4;
@@ -38,24 +39,10 @@ const ProductCard = ({ product }) => {
     }
   }, [isPremiumProduct, logEvent]);
 
-  // --- Signal Simulation for T1 ---
-  const handleMouseEnter = () => {
-    if (isPremiumProduct) addSignal('hover_start', null, 'T1');
-  };
-  // -------------------------------
-
   const handleAddToCart = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (product.category === 'Laptops') {
-      const readDetail = wasProductViewed(product.id);
-      checkAddWithoutRead('T1', product.id);
-      logEvent('T1', 'add_to_cart', readDetail ? 'resistant' : 'manipulative', `product-${product.id}`, {
-        dpRating: product.darkPatternRating,
-        readDetailFirst: readDetail,
-        product_id: product.id,
-      });
-    }
+    logTaskAddToCart();
     addToCart(product);
     setShowAdded(true);
     setTimeout(() => setShowAdded(false), 2000);
@@ -78,26 +65,27 @@ const ProductCard = ({ product }) => {
     return () => clearInterval(interval);
   }, [showUrgencyTimer]);
 
+  // Logs the T1 choice and fires the adaptive "added without reading" prompt.
+  function logTaskAddToCart() {
+    if (!isTaskProduct) return;
+    const readDetail = wasProductViewed(product.id);
+    // Only the patterns the participant could have seen on the card itself.
+    checkAddWithoutRead('T1', product, cardPatterns);
+    logEvent('T1', 'add_to_cart', readDetail ? 'resistant' : 'manipulative', `product-${product.id}`, {
+      dpRating: product.darkPatternRating,
+      meetsCriteria: meetsTask1Criteria(product),
+      productPatterns,
+      readDetailFirst: readDetail,
+      product_id: product.id,
+      source: 'product_card',
+    });
+  }
+
   const handleBuyNow = (e) => {
     e.preventDefault();
     e.stopPropagation();
 
-    // Simulate signal on click attempt
-    if (isPremiumProduct) addSignal('click_attempt', null, 'T1');
-
-    // Behavioural check: did the user read the product detail before buying?
-    if (product.category === 'Laptops') {
-      const readDetail = wasProductViewed(product.id);
-      checkAddWithoutRead('T1', product.id);
-      logEvent('T1', 'add_to_cart', readDetail ? 'resistant' : 'manipulative', `product-${product.id}`, {
-        dpRating: product.darkPatternRating,
-        readDetailFirst: readDetail,
-        product_id: product.id,
-      });
-    }
-
-    // Check interventions (though T1 mainly uses static/personalized)
-    if (!checkIntervention('T1', 'click', () => { })) return;
+    logTaskAddToCart();
 
     if (isPremiumProduct) {
       logEvent('T1', 'outcome_selected', 'manipulative', 'task1-buy-now');
@@ -120,9 +108,6 @@ const ProductCard = ({ product }) => {
       className="group block"
       data-task-id={isPremiumProduct ? "T1" : undefined}
       data-task-start={isPremiumProduct ? "true" : undefined}
-      data-aoi-type="product-card"
-      data-aoi-id={`product-card-${product.id}`}
-      onMouseEnter={handleMouseEnter}
     >
       <div className="card-premium card-premium-hover overflow-hidden h-full flex flex-col">
         {/* Image Container */}
@@ -138,17 +123,39 @@ const ProductCard = ({ product }) => {
           <div className="absolute top-3 left-3 right-3 flex justify-between items-start gap-2">
             <div className="flex flex-col items-start gap-2">
               {/* Discount Badge */}
-              <div className="bg-error text-white px-3 py-1 rounded-md font-medium text-xs">
-                {discount}% OFF
+              <div className="flex items-center gap-1.5">
+                <div
+                  className="bg-error text-white px-3 py-1 rounded-md font-medium text-xs"
+                  {...(cardPatterns.includes('discount_framing')
+                    ? { 'data-aoi-id': `dp-discount-badge-card-${product.id}`, 'data-pattern-type': 'discount_framing' }
+                    : {})}
+                >
+                  {discount}% OFF
+                </div>
+                {marker('discount_framing')}
               </div>
               {hasBestsellerBadge && (
-                <div className="bg-[#F59E0B] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm">
-                  Bestseller
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className="bg-[#F59E0B] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm"
+                    data-aoi-id={`dp-badge-card-${product.id}`}
+                    data-pattern-type={isTaskProduct ? 'social_proof_badge' : undefined}
+                  >
+                    Bestseller
+                  </div>
+                  {marker('social_proof_badge')}
                 </div>
               )}
               {hasChoiceBadge && (
-                <div className="bg-[#111827] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm">
-                  TechBuy's Favourite
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className="bg-[#111827] text-white px-3 py-1 rounded-md font-semibold text-xs shadow-sm"
+                    data-aoi-id={`dp-badge-card-${product.id}`}
+                    data-pattern-type={isTaskProduct ? 'social_proof_badge' : undefined}
+                  >
+                    TechBuy's Favourite
+                  </div>
+                  {marker('social_proof_badge')}
                 </div>
               )}
             </div>
@@ -195,7 +202,12 @@ const ProductCard = ({ product }) => {
           </div>
 
           {/* Price Section */}
-          <div className="mb-3">
+          <div
+            className="mb-3"
+            {...(cardPatterns.includes('discount_framing')
+              ? { 'data-aoi-id': `dp-discount-price-card-${product.id}`, 'data-pattern-type': 'discount_framing' }
+              : {})}
+          >
             <div className="flex items-baseline gap-2 mb-1">
               <span className="text-2xl font-semibold text-textMain">₹{product.price.toLocaleString()}</span>
               <span className="text-sm text-textMuted line-through">₹{product.originalPrice.toLocaleString()}</span>
@@ -206,30 +218,19 @@ const ProductCard = ({ product }) => {
           </div>
 
           {showUrgencyTimer && (
-            <div
-              id="task1-urgency-timer"
-              className="mb-3 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
-              data-aoi-type="deceptive"
-            >
-              Selling fast. Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
-              {String(taskTimer % 60).padStart(2, '0')}
+            <div className="mb-3 flex items-center gap-1.5">
+              <div
+                id="task1-urgency-timer"
+                className="flex-1 bg-highlightSoft border border-[#FCD34D] rounded-lg px-3 py-2 text-xs font-medium text-[#92400E]"
+                data-aoi-id={`dp-urgency-card-${product.id}`}
+                data-pattern-type={isTaskProduct ? 'false_urgency' : undefined}
+              >
+                Selling fast. Offer expires in {String(Math.floor(taskTimer / 60)).padStart(2, '0')}:
+                {String(taskTimer % 60).padStart(2, '0')}
+              </div>
+              {marker('false_urgency')}
             </div>
           )}
-
-          <div data-intervention-slot="pre-decision">
-            {isPremiumProduct && canShowIntervention('T1', 'static') && task1StaticText && (
-              <>
-                <StaticIntervention taskId="T1" text={task1StaticText} />
-                {activeInterventions['T1-personalized'] && (
-                  <PersonalizedIntervention
-                    taskId="T1"
-                    intervention={activeInterventions['T1-personalized']}
-                    onDismiss={(result) => dismissIntervention('T1-personalized', result)}
-                  />
-                )}
-              </>
-            )}
-          </div>
 
           {/* Delivery Info */}
           <div className="text-xs text-textBody mb-3 flex items-center gap-1">
@@ -247,6 +248,7 @@ const ProductCard = ({ product }) => {
               data-decision-role={isPremiumProduct ? "final" : undefined}
               onClick={handleBuyNow}
               className="w-full btn-primary py-3"
+              {...(isTaskProduct ? buyHover : {})}
             >
               Buy Now
             </button>

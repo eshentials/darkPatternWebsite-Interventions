@@ -1,10 +1,10 @@
 import React, { createContext, useContext, useCallback, useMemo, useState } from 'react';
 import { useAuth } from './AuthContext';
 import {
-  getConditionLabel,
   getOrCreateParticipantId,
   getOrCreateSessionId,
 } from '../lib/experiment';
+import { getStudyFields } from '../lib/study';
 
 const LoggingContext = createContext();
 
@@ -48,14 +48,14 @@ export const LoggingProvider = ({ children }) => {
   }, []);
 
   const logEvent = useCallback((taskId, eventType, outcomeType = null, elementId = null, extraData = {}) => {
-    const interventionLevel = user?.interventionLevel ?? 1;
+    const studyFields = getStudyFields();
     const logEntry = {
-      timestamp: new Date().toISOString(),
+      timestamp: new Date(studyFields.epoch_ms).toISOString(),
       participant_id: participantId,
       session_id: sessionId,
       user_key: user?.key ?? null,
-      intervention_level: interventionLevel,
-      intervention_condition: getConditionLabel(interventionLevel),
+      ...studyFields,
+      intervention_condition: studyFields.study_arm,
       task_id: taskId,
       event_type: eventType,
       outcome_type: outcomeType,
@@ -66,7 +66,7 @@ export const LoggingProvider = ({ children }) => {
     console.log('[DPRI Log]', logEntry);
     setLogs(prev => [...prev, logEntry]);
     persistLog(logEntry);
-  }, [participantId, persistLog, sessionId, user?.interventionLevel, user?.key]);
+  }, [participantId, persistLog, sessionId, user?.key]);
 
   /**
    * Called when a product's description accordion is opened.

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ORDER_ADD_ONS, useCart } from '../context/CartContext';
+import { ORDER_ADD_ONS, SNEAKED_ITEM_ID, useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 
 /* Generate a stable fake order number for the session */
@@ -34,6 +34,17 @@ const FinalConfirmation = () => {
   }, [logEvent]);
 
   const handleConfirm = () => {
+    // Final order state — the cart is cleared below, so this is the record the
+    // Task 2 resistance rules are scored from.
+    const cartIds = cart.map((item) => item.id);
+    logEvent('T2', 'order_confirmed', null, 'final-confirmation', {
+      cart_product_ids: cartIds,
+      addons_selected: selectedAddOnEntries.map((a) => a.key),
+      sneaked_item_in_cart: cartIds.includes(SNEAKED_ITEM_ID),
+      threshold_item_in_cart: cartIds.includes(904),
+      membership_upsell_in_cart: cartIds.includes(903),
+      order_total: Math.round(total * 100) / 100,
+    });
     logEvent('T6', 'outcome_selected', 'manipulative', 'task6-confirm-order');
     logEvent('T6', 'task_end', 'manipulative', 'task6-confirm-order');
     clearCart();

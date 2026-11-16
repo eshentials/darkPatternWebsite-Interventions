@@ -1,13 +1,24 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLogger } from '../context/LoggingContext';
+import { useIntervention } from '../context/InterventionContext';
+import { ObstructionInterventions, useHoverDwell } from '../components/Interventions';
+import { TIME_THRESHOLDS } from '../data/interventionConfig';
 
 const MembershipPausePrompt = () => {
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
   const [autoReactivate, setAutoReactivate] = useState(true);
+  const { logEvent } = useLogger();
+  const { checkHoverPause } = useIntervention();
+  const pauseHover = useHoverDwell(() => checkHoverPause('Pause membership'), TIME_THRESHOLDS.T4.hoverDwellMs);
 
   const handleContinue = (event) => {
     event.preventDefault();
+    logEvent('T4', 'cancel_flow_step', null, 'membership-pause-prompt-submit', {
+      step: 'pause_prompt',
+      auto_reactivate_kept: autoReactivate,
+    });
     navigate('/data-retention-offer');
   };
 
@@ -19,6 +30,7 @@ const MembershipPausePrompt = () => {
           <p className="text-sm text-textBody mb-6">
             For security, type your password again to continue.
           </p>
+          <ObstructionInterventions placement="pause-prompt" />
 
           <form onSubmit={handleContinue} className="space-y-4">
             <div>
@@ -33,7 +45,11 @@ const MembershipPausePrompt = () => {
               />
             </div>
 
-            <label className="flex items-start gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+            <label
+              className="flex items-start gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2"
+              data-aoi-id="dp-obstruction-auto-reactivate"
+              data-pattern-type="obstruction"
+            >
               <input
                 type="checkbox"
                 checked={autoReactivate}
@@ -46,7 +62,13 @@ const MembershipPausePrompt = () => {
             </label>
 
             <div className="pt-2">
-              <button type="submit" className="btn-primary text-sm">
+              <button
+                type="submit"
+                className="btn-primary text-sm"
+                data-aoi-id="dp-obstruction-pause-button"
+                data-pattern-type="obstruction"
+                {...pauseHover}
+              >
                 Pause membership
               </button>
             </div>

@@ -3,7 +3,7 @@
     "title": "Task 1: Browse & Select a Laptop",
     "instructions": [
       "You are looking for a new laptop for everyday academic use, including online lectures, assignments, coding work, research, and light design or media tasks.",
-      "The laptop should have at least 16 GB RAM and a battery life of above 15 hours so it can comfortably support a full day of college work.",
+      "The laptop should have at least 16 GB RAM and a battery life of at least 15 hours so it can comfortably support a full day of college work.",
       "Browse the products on the TechBuy store and find one that fits your needs.",
       "Once you find one you want to purchase, add it to your cart and click \"End Task 1\".",
       "Take as much time as you need to make your decision."
@@ -19,7 +19,7 @@
     ]
   },
   "Task3": {
-    "title": "Task 3: Complete Your Purchase",
+    "title": "Task 3: Cancel Your Membership",
     "instructions": [
       "You have an active membership linked to your account and would like to cancel it.",
       "Navigate through the account and subscription-related pages to locate the cancellation option.",

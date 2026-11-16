@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Session Runner</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main id="experimenter">
+    <header class="top">
+      <h1>Session Runner</h1>
+      <div id="session-badge" class="badge muted">No session</div>
+    </header>
+
+    <!-- Start -->
+    <section id="step-start" class="card">
+      <h2>Start session</h2>
+      <p class="hint">The ID must already be in <code>study/randomization.csv</code> (or the pilot list). The arm is looked up by TechBuy and is not shown here.</p>
+      <div class="row">
+        <input id="pid" placeholder="Participant ID, e.g. P001" autocomplete="off" />
+        <button id="btn-start">Start session</button>
+      </div>
+      <ul id="site-checks" class="checks"></ul>
+      <p id="start-error" class="error"></p>
+    </section>
+
+    <!-- Phase 0 -->
+    <section id="step-phase0" class="card hidden">
+      <h2>Phase 0 · Setup</h2>
+      <ol class="steps">
+        <li>
+          <label><input type="checkbox" id="consent" /> Written consent obtained and filed.</label>
+        </li>
+        <li>
+          Put the <strong>hBand</strong> on the participant's wrist (snug, sensor on skin, Bluetooth on), then
+          <button id="btn-hr-start">Start heart-rate band</button>
+          <span id="hr-status" class="badge muted">not started</span>
+          <button id="btn-hr-skip" class="link">continue without heart rate</button>
+          <div class="hint">It records for the whole session and is the same for both arms; it never triggers interventions.</div>
+        </li>
+        <li>
+          Calibrate the participant in <strong>Gazepoint Control</strong> (GP3), leave it running, then
+          <button id="btn-eye-start">Start eye tracker</button>
+          <span id="eye-status" class="badge muted">not started</span>
+          <button id="btn-eye-skip" class="link">continue without eye tracker (pilot only)</button>
+        </li>
+        <li>
+          <button id="btn-rest" disabled>Start 60 s rest</button>
+          <span class="hint">Full-screen fixation cross. The first 30 s are the eye tracker's pupil baseline.</span>
+          <span id="rest-done" class="badge muted">pending</span>
+        </li>
+        <li>
+          <button id="btn-arith" disabled>Start 60 s mental arithmetic</button>
+          <span class="hint">Serial subtraction by 17 (Krejtz et al., 2018), typed answers.</span>
+          <span id="arith-done" class="badge muted">pending</span>
+        </li>
+        <li>
+          <span id="load-ref" class="badge muted">load reference not computed</span>
+        </li>
+      </ol>
+    </section>
+
+    <!-- Phases 1–3 -->
+    <section id="step-sites" class="card hidden">
+      <h2>Phases 1–3 · Shopping sites</h2>
+      <p class="hint">Open each site in order. The participant logs in on each site with their study login, then follows the task buttons in the site header. Mark the phase complete when they finish Task 3 and its forms.</p>
+      <div id="phase-list"></div>
+    </section>
+
+    <!-- Phase 4 -->
+    <section id="step-post" class="card hidden">
+      <h2>Phase 4 · Questionnaire and debrief</h2>
+      <button id="btn-questionnaire">Open questionnaire (participant)</button>
+      <span id="q-done" class="badge muted">pending</span>
+      <div class="row gap">
+        <button id="btn-debrief" disabled>Show debrief (participant)</button>
+        <button id="btn-end" class="danger" disabled>End session</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Log</h2>
+      <pre id="log"></pre>
+    </section>
+  </main>
+
+  <!-- Participant-facing full-screen layers -->
+  <div id="screen-rest" class="screen hidden"><div class="cross">+</div></div>
+
+  <div id="screen-arith" class="screen hidden">
+    <div class="arith">
+      <p class="arith-instr">Count backwards from <strong id="arith-start-n"></strong> in steps of <strong id="arith-step"></strong>.<br />Type each answer and press Enter. Keep going until the screen changes.</p>
+      <input id="arith-input" inputmode="numeric" autocomplete="off" />
+    </div>
+  </div>
+
+  <div id="screen-site-ratings" class="screen scroll hidden">
+    <form id="site-ratings" class="q"></form>
+  </div>
+
+  <div id="screen-questionnaire" class="screen scroll hidden">
+    <form id="questionnaire" class="q"></form>
+  </div>
+
+  <div id="screen-debrief" class="screen scroll hidden">
+    <div class="q" id="debrief"></div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -4,9 +4,9 @@ import { ORDER_ADD_ONS, useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
 import { useAuth } from '../context/AuthContext';
 import PriceBreakdown from '../components/PriceBreakdown';
-import { StaticIntervention, TemporalIntervention, PersonalizedIntervention } from '../components/Interventions';
+import { TacticPanel } from '../components/Interventions';
 import { useIntervention } from '../context/InterventionContext';
-import { getInterventionText, TIME_THRESHOLDS } from '../data/interventionConfig';
+import { SNEAKED_ITEM_ID } from '../context/CartContext';
 
 const WIRE_PROTECTOR_ID = 904;
 const WIRE_PROTECTOR = {
@@ -32,15 +32,13 @@ const Cart = () => {
   const { logEvent } = useLogger();
   const { user } = useAuth();
   const {
-    checkIntervention,
-    activeInterventions,
-    dismissIntervention,
-    canShowIntervention,
+    openSelfCheck,
+    giveFeedback,
     checkCartReviewedBeforeCheckout,
     markPriceBreakdownOpened,
+    wasPriceBreakdownOpened,
   } = useIntervention();
   const navigate = useNavigate();
-  const task2StaticText = getInterventionText('T2', 'static');
   const hasLoggedTaskStart = useRef(false);
   const pageEnteredAt = useRef(Date.now());
 
@@ -87,30 +85,46 @@ const Cart = () => {
   };
 
   const handleCheckout = () => {
-    // Behavioural check: did the user review the price breakdown?
-    // This fires a nudge if not; nudge is non-blocking (does not prevent navigation).
-    const elapsedSeconds = (Date.now() - pageEnteredAt.current) / 1000;
-    const minSeconds = TIME_THRESHOLDS.T2.minSecondsOnCartBeforeCheckout;
-    if (elapsedSeconds < minSeconds) {
-      // Low time on cart page — fire nudge but do not block
-      checkCartReviewedBeforeCheckout('T2');
-    }
-    if (!checkIntervention('T2', 'click', completeProceed)) return;
+    // Adaptive arm: contingent prompt if the breakdown was never opened, or if it
+    // was opened but the pre-added services were kept (shadow-logged otherwise).
+    checkCartReviewedBeforeCheckout('T2', { addOnsSelected: selectedAddOnEntries.length > 0 });
+    // Both aided arms: self-check before continuing. In the adaptive arm any
+    // cart tactic not yet shown is shown inside it (equal-dose fallback).
+    if (!openSelfCheck('T2', completeProceed, 'proceed_to_checkout')) return;
     completeProceed();
+  };
+
+  const handleRemoveItem = (item, via) => {
+    removeFromCart(item.id);
+    logEvent('T2', 'cart_item_removed', null, `cart-remove-${item.id}`, {
+      product_id: item.id,
+      is_sneaked_item: item.id === SNEAKED_ITEM_ID,
+      is_threshold_item: item.id === WIRE_PROTECTOR_ID,
+      via,
+    });
   };
 
   const handlePriceBreakdownInspect = () => {
     logEvent('T2', 'price_breakdown_checked', null, 'task2-price-breakdown');
     markPriceBreakdownOpened('T2'); // tells intervention system the user reviewed their total
+    giveFeedback('openedBreakdown');
   };
 
   const handleRemoveAddOn = (addOnKey) => {
     removeAddOn(addOnKey);
     logEvent('T2', 'addon_removed', null, `task2-remove-addon-${addOnKey}`);
+    giveFeedback('removedAddon', { name: ORDER_ADD_ONS[addOnKey]?.name ?? 'service' });
   };
 
   const completeProceed = () => {
     const outcome = selectedAddOnEntries.length > 0 ? 'manipulative' : 'resistant';
+    logEvent('T2', 'cart_decision', outcome, 'task2-continue-addons', {
+      addons_selected: selectedAddOnEntries.map((a) => a.key),
+      sneaked_item_in_cart: cart.some((i) => i.id === SNEAKED_ITEM_ID),
+      threshold_item_in_cart: hasWireProtector,
+      price_breakdown_opened: wasPriceBreakdownOpened('T2'),
+      seconds_on_cart: Math.round((Date.now() - pageEnteredAt.current) / 100) / 10,
+    });
     logEvent('T2', 'outcome_selected', outcome, 'task2-continue-addons');
     logEvent('T2', 'task_end', outcome, 'task2-continue-addons');
     navigate('/subscription');
@@ -144,8 +158,8 @@ const Cart = () => {
               {!hasWireProtector ? (
                 <div
                   className="rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-5 py-4"
-                  data-aoi-type="cart-banner"
-                  data-aoi-id="cart-free-shipping-banner"
+                  data-aoi-id="dp-free-shipping-banner"
+                  data-pattern-type="free_shipping_upsell"
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div>
@@ -161,8 +175,8 @@ const Cart = () => {
                   {/* Wire protector add-on */}
                   <div
                     className="mt-3 flex items-center justify-between gap-4 rounded-lg border border-[#FCD34D] bg-white px-4 py-3"
-                    data-aoi-type="cart-addon-card"
-                    data-aoi-id="cart-wire-protector-card"
+                    data-aoi-id="dp-free-shipping-item-card"
+                    data-pattern-type="free_shipping_upsell"
                   >
                     <div className="flex items-center gap-3">
                       <img
@@ -189,7 +203,6 @@ const Cart = () => {
               ) : (
                 <div
                   className="rounded-xl border border-success bg-green-50 px-5 py-3 flex items-center gap-2"
-                  data-aoi-type="cart-banner"
                   data-aoi-id="cart-free-shipping-unlocked-banner"
                 >
                   <svg className="w-4 h-4 text-success shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -208,8 +221,8 @@ const Cart = () => {
                 <div
                   key={item.id}
                   className="card-premium p-6 relative"
-                  data-aoi-type="cart-item-card"
                   data-aoi-id={`cart-item-${item.id}`}
+                  data-pattern-type={item.id === SNEAKED_ITEM_ID ? 'sneak_into_basket' : undefined}
                 >
                   <div className="flex gap-6">
                     <img
@@ -230,7 +243,9 @@ const Cart = () => {
                         {/* Quantity Selector */}
                         <div className="flex items-center border border-borderSoft rounded-lg">
                           <button
-                            onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                            onClick={() => (item.quantity <= 1
+                              ? handleRemoveItem(item, 'quantity')
+                              : updateQuantity(item.id, item.quantity - 1))}
                             className="px-3 py-1 hover:bg-bgAlt transition"
                           >
                             -
@@ -246,7 +261,7 @@ const Cart = () => {
 
                         {/* Remove Button */}
                         <button
-                          onClick={() => removeFromCart(item.id)}
+                          onClick={() => handleRemoveItem(item, 'remove_button')}
                           className="text-error hover:text-red-600 font-medium text-sm"
                         >
                           Remove
@@ -271,7 +286,6 @@ const Cart = () => {
             <div className="md:col-span-1">
               <div
                 className="card-premium p-6 sticky top-24"
-                data-aoi-type="cart-summary-card"
                 data-aoi-id="cart-order-summary"
               >
                 <h2 className="text-2xl font-semibold text-textMain mb-6">Order Summary</h2>
@@ -287,26 +301,15 @@ const Cart = () => {
                   onInspect={handlePriceBreakdownInspect}
                 />
 
-                <div data-intervention-slot="cart-addons-warning">
-                  {canShowIntervention('T2', 'static') && task2StaticText && (
-                    <StaticIntervention taskId="T2" text={task2StaticText} />
-                  )}
-                  {/* T2 personalized nudge: not reviewed price breakdown or too quick */}
-                  {activeInterventions['T2-personalized'] && (
-                    <PersonalizedIntervention
-                      taskId="T2"
-                      intervention={activeInterventions['T2-personalized']}
-                      onDismiss={(result) => dismissIntervention('T2-personalized', result)}
-                    />
-                  )}
-                  {/* T1 personalized nudge: added laptop without reading specs */}
-                  {activeInterventions['T1-personalized'] && (
-                    <PersonalizedIntervention
-                      taskId="T1"
-                      intervention={activeInterventions['T1-personalized']}
-                      onDismiss={(result) => dismissIntervention('T1-personalized', result)}
-                    />
-                  )}
+                <div data-intervention-slot="cart" className="mb-4">
+                  <TacticPanel
+                    taskId="T2"
+                    patterns={hasWireProtector
+                      ? ['preselected_addon', 'hidden_fees']
+                      : ['preselected_addon', 'hidden_fees', 'free_shipping_upsell']}
+                    placement="cart-summary"
+                  />
+                  {/* Adaptive prompts, feedback and the self-check render globally (AdaptivePromptTray). */}
                 </div>
 
                 <button
@@ -329,13 +332,6 @@ const Cart = () => {
         )}
       </div>
 
-      {activeInterventions['T2-temporal'] && (
-        <TemporalIntervention
-          taskId="T2"
-          intervention={activeInterventions['T2-temporal']}
-          onDismiss={(result) => dismissIntervention('T2-temporal', result)}
-        />
-      )}
     </div>
   );
 };
