@@ -400,7 +400,9 @@ export const InterventionProvider = ({ children }) => {
     setActiveInterventions((prev) => {
       const next = { ...prev };
       delete next[`${taskId}-gate`];
-      if (result === 'continue') delete next[`${taskId}-adaptive`];
+      // The prompt was shown inside the self-check; drop it either way so a
+      // later self-check does not repeat a sentence that may no longer be true.
+      delete next[`${taskId}-adaptive`];
       return next;
     });
     if (result === 'continue') gate.onContinue?.();
