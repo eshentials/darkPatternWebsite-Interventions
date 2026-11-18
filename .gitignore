@@ -30,3 +30,4 @@ study/analysis/output/
 study/.logs/
 eyetracker/raw/
 eyetracker/session.lock
+__pycache__/
