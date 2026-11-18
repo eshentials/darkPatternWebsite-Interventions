@@ -85,12 +85,36 @@ $('btn-start').addEventListener('click', async () => {
 });
 
 // ── Phase 0 ──────────────────────────────────────────────────────────────────
+$('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('login-error').textContent = '';
+  $('btn-login-create').disabled = true;
+  try {
+    const login = await api('POST', '/api/participant-login', {
+      age: $('login-age').value,
+      gender: $('login-gender').value,
+      role: $('login-role').value,
+    });
+    $('login-key').textContent = login.key;
+    $('login-password').textContent = login.password;
+    show('login-result');
+    $('login-form').querySelectorAll('input, select, button').forEach((el) => { el.disabled = true; });
+    state.loginCreated = true;
+    log(`Login created (key ${login.key})`);
+    updatePhase0Buttons();
+  } catch (err) {
+    $('login-error').textContent = err.message;
+    $('btn-login-create').disabled = false;
+  }
+});
+
 const updatePhase0Buttons = () => {
-  const consent = $('consent').checked;
+  const consent = $('consent').checked && Boolean(state.loginCreated);
   const eyeReady = state.eyeSkipped || state.eyeReady;
   const hrReady = state.hrSkipped || state.hrReady;
-  // Both recorders must be running (or explicitly skipped) before the rest
-  // period, because the rest period is the baseline for both.
+  // Consent and the participant's login must be done, and both recorders
+  // running (or explicitly skipped), before the rest period — the rest period
+  // is the baseline for both recorders.
   $('btn-rest').disabled = !(consent && eyeReady && hrReady) || state.phase0.restDone;
   $('btn-arith').disabled = !state.phase0.restDone || state.phase0.arithDone;
 };

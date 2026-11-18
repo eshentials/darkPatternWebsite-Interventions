@@ -33,6 +33,37 @@
           <label><input type="checkbox" id="consent" /> Written consent obtained and filed.</label>
         </li>
         <li>
+          <strong>Create the participant's shop login</strong>
+          <span class="hint">Used to sign in on all three shops (PaperNook, TechBuy, NutriNova). One per participant.</span>
+          <form id="login-form" class="row" style="margin-top: 8px;">
+            <label>Age <input id="login-age" type="number" min="16" max="99" required style="width: 80px;" /></label>
+            <label>Gender
+              <select id="login-gender" required>
+                <option value="">Choose…</option>
+                <option>Female</option>
+                <option>Male</option>
+                <option>Non-binary</option>
+                <option>Prefer not to say</option>
+              </select>
+            </label>
+            <label>Role
+              <select id="login-role" required>
+                <option value="">Choose…</option>
+                <option>Undergraduate student</option>
+                <option>Postgraduate student</option>
+                <option>Staff</option>
+                <option>Other</option>
+              </select>
+            </label>
+            <button type="submit" id="btn-login-create">Create login</button>
+          </form>
+          <div id="login-result" class="hidden" style="margin-top: 10px; padding: 10px 12px; border: 1px solid var(--ok); border-radius: 8px;">
+            Login for the participant — <strong>key: <span id="login-key"></span></strong> · <strong>password: <span id="login-password"></span></strong>
+            <div class="hint">Write these down for the participant now; the password is not shown again or saved in the logs.</div>
+          </div>
+          <p id="login-error" class="error"></p>
+        </li>
+        <li>
           Put the <strong>hBand</strong> on the participant's wrist (snug, sensor on skin, Bluetooth on), then
           <button id="btn-hr-start">Start heart-rate band</button>
           <span id="hr-status" class="badge muted">not started</span>

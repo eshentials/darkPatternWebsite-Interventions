@@ -270,6 +270,44 @@ const routes = {
     devices: Object.fromEntries(Object.entries(DEVICES).map(([kind, def]) => [kind, def.label])),
   }),
 
+  // Creates the participant's shop login in UnifiedDatabase.csv through
+  // TechBuy's create-user endpoint (the shops read the same database).
+  // The password is generated here and shown once to the experimenter; it is
+  // not written to the session log.
+  'POST /api/participant-login': async ({ age, gender, role }) => {
+    if (!current.participantId) return { status: 400, body: { error: 'Start the session first' } };
+    if (!age || !gender || !role) return { status: 400, body: { error: 'Age, gender and role are required' } };
+    const password = String(Math.floor(100000 + Math.random() * 900000));
+    let data;
+    try {
+      const res = await fetch('http://localhost:5182/api/create-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          Password: password,
+          Age: String(age),
+          Gender: gender,
+          Role: role,
+          'Pupil Baseline': '0',
+          participantId: current.participantId,
+        }),
+      });
+      data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error ?? `HTTP ${res.status}`);
+    } catch (err) {
+      return { status: 502, body: { error: `Could not create the login (is TechBuy running on 5182?): ${err.message}` } };
+    }
+    const file = path.join(sessionDir(current.participantId), 'session.json');
+    const session = JSON.parse(await fsp.readFile(file, 'utf8'));
+    session.login_key = data.key;
+    session.demographics = { age: Number(age), gender, role };
+    await fsp.writeFile(file, JSON.stringify(session, null, 2));
+    await appendSessionLog(current.participantId, {
+      source: 'runner', event_type: 'participant_login_created', data: { login_key: data.key },
+    });
+    return { key: data.key, password };
+  },
+
   'POST /api/session/start': async ({ participantId, browserEpochMs }) => {
     const pid = safeId(participantId);
     const allocation = readAllocations().get(pid);
