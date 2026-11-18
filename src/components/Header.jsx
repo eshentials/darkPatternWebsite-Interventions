@@ -8,6 +8,7 @@ import { products, getCategories } from '../data/products';
 import { getProductPatterns, meetsTask1Criteria } from '../data/interventionConfig';
 import tasksData from '../data/tasks.json';
 import TaskSelfReportModal from './TaskSelfReportModal';
+import TaskReminder from './TaskReminder';
 
 const MEMBERSHIP_PRODUCT_ID = 903;
 const THRESHOLD_ITEM_ID = 904;
@@ -400,6 +401,11 @@ const Header = () => {
 
             {/* Right nav */}
             <div className="flex items-center gap-2 shrink-0">
+              {/* Reminder of the running task's instructions */}
+              {(() => {
+                const runningKey = Object.keys(TASK_CONFIG).find((k) => taskStates[TASK_CONFIG[k].stateKey] === 'running');
+                return <TaskReminder taskKey={runningKey} task={runningKey ? TASK_CONFIG[runningKey].data : null} />;
+              })()}
               {/* Sequential task buttons */}
               {hasLoggedInUser && activeTaskButton === 'start1' && (
                 <button type="button" onClick={() => setActiveModal('task1')}
