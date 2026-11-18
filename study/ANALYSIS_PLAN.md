@@ -38,7 +38,7 @@ Mixed logistic regression on the P3 primary exposures: `Resisted ~ Arm + Baselin
 - Trust, intrusiveness, autonomy and NASA-TLX by arm.
 - Message engagement: `Message_Hover_ms` per tactic, dismissals, and self-check ticks (`SelfCheck_Ticked`) against what the cart actually shows (ticking "I opened the full total" without having opened it).
 - Positive feedback: whether receiving it in Phase 2 (`Feedback_Shown`) predicts resisting the same tactic in Phase 3.
-- Heart rate (hBand). The change in heart rate from rest to each phase, and HRV (RMSSD) per phase, by arm, with Phase 2 as the comparison of interest. Heart rate around individual patterns (`HR_Pre/Post_vs_Rest`) is descriptive only: heart rate reacts over seconds and is affected by posture and talking. Heart rate is never an input to the adaptive engine, so it is a clean outcome in both arms.
+- Mouse tracking (`study/MOUSE_RULES.md`). Per tactic: `Decision_Trajectory_Class`, `Decision_MAD_Ratio`, `Decision_Competitor_ms`, `Mouse_Hover_Pattern_ms`. Per phase: `Mouse_ChangedMind_Share_P*`, `Mouse_Median_MAD_Ratio_P*`, `Mouse_Idle_Share_P*`. Tests: (a) Resisted × trajectory class (hidden conflict on manipulated trials); (b) Phase 2 MAD ratio by arm (mixed model with participant random intercept); (c) Phase 1 → 3 change in changed-mind share by arm (transfer). The mouse does not feed the adaptive engine apart from the 400 ms hover trigger already in the design, so all of these are clean outcomes.
 
 ## Sample size
 
@@ -55,15 +55,15 @@ This study uses two arms with 21 per arm (detectable d ≈ 0.78), the fallback c
 
 - Session not completed through Phase 3. Exclude from the primary analysis and report the count.
 - Eye-tracker data lost. Keep the participant for the behavioural analyses and drop them from gaze and load analyses.
-- Heart-rate data lost or no skin contact for > 20% of a phase. Drop that phase from the heart-rate analyses only.
+- Trackpad, touch or pen used, or fewer than 3 scorable decision reaches in a phase. Drop that phase from the mouse analyses only (R6).
 - Participant ran in DEV mode (no Participant ID on events): not analysable.
 - Suspicion. Do **not** exclude on the suspicion probe for the primary analysis (it is post-treatment). Report a sensitivity analysis without participants who guessed the purpose.
 
 ## Pilot (week 2, 4–5 people with PILOT IDs)
 
 Check:
-- Every log field fills: `task_marker` snapshots, `order_confirmed`, `membership_status_update`, `aoi_snapshot`, the eye raw file, and the heart-rate raw file.
-- Whether the hBand sends RR intervals (`RR_Available`). If it does not, drop HRV from the plan and keep heart rate only.
+- Every log field fills: `task_marker` snapshots, `order_confirmed`, `membership_status_update`, `aoi_snapshot`, the eye raw file, and the `mouse_*` events (hover, decision, idle, window) on all three shops.
+- Check the share of `mouse_decision` events that are `scorable`. If most key decisions are unscorable (reach < 50 px), revisit the R3 thresholds before collecting real data.
 - Clock offsets in `session_log.jsonl` (`eye_marker.offset_ms`) stay within a few ms.
 - **Adaptive fire rates per task.** Count `intervention_event` with `intervention_layer = adaptive`: `shown` split by `delivery` (trigger vs fallback), `suppressed_*` and `shadow_trigger`. If almost everything arrives as a fallback, Adaptive differs from Static only by a short delay. Adjust the hover time, cooldown or load thresholds *before* freezing this plan.
 - **Equal dose.** `Messages_Delivered` per tactic matches across the pilot arms.

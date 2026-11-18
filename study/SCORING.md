@@ -51,11 +51,11 @@ Primary resistance score = mean of `Resisted` over the six **yes** rows, compute
 - **Gaze_Awareness_Class**: never_noticed / noticed_resisted / noticed_manipulated. This tests whether awareness guarantees resistance (Bongard-Blanchy et al., 2021).
 - **Time_To_Decision_s**: from first exposure to the decision event.
 - **Load_Pre / Load_Post**: mean normalised load in the 10 s before and after the first intervention (or first exposure). **Exploratory only**, see the analysis plan.
-- **HR_Pre_vs_Rest / HR_Post_vs_Rest**: mean hBand heart rate in the same two 10 s windows, minus the participant's Phase 0 rest mean. Exploratory.
+- **Mouse_Hover_Pattern_ms / Mouse_Considered_Hovers / Decision_***: mouse hover on the tactic's elements and the final decision reach. Definitions and thresholds in `study/MOUSE_RULES.md`. Exploratory.
 - **Pupil_Pre/Post_vs_Rest_pct**: filtered pupil, % vs the whole Phase 0 rest (Krejtz et al., 2018). Exploratory.
 - **First_Option_Fixated / Time_To_Resistant_Option_s** (confirmshaming and obstruction rows): which option was looked at first, and seconds until the resisting option was first fixated (Stuyven et al., 2000).
 - In `participants_wide.csv`: `Pupil_Arith_vs_Rest_pct` (Phase 0 check), `Pupil_P*_vs_Rest_pct`, `Saccade_Rate_P*`, `Saccade_Amplitude_P*`, `Gaze_Dispersion_P*`, `TLX_P*`, `Satisfaction_P*`, `Task{k}_Time_P{n}_s`. See `LITERATURE.md`.
-- In `participants_wide.csv`: `HR_Rest_bpm`, `HR_P1/P2/P3_bpm`, and `RMSSD_Rest/P1/P2/P3_ms`. RMSSD comes from RR intervals cleaned to 300–2000 ms with < 20% beat-to-beat jumps, and needs ≥ 10 beats. `RR_Available` flags bands that send no RR.
+- In `participants_wide.csv`: `Mouse_Distance_px_P*`, `Mouse_Idle_Share_P*`, `Mouse_Disengaged_Episodes_P*`, `Mouse_Decisions_Scored_P*`, `Mouse_ChangedMind_Share_P*`, `Mouse_Median_MAD_Ratio_P*` (the last two need ≥ 3 scorable decisions), `Mouse_Pointer_Types_P*`.
 
 ## AOI naming
 

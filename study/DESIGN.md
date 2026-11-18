@@ -6,7 +6,7 @@ Everyone does all three sites in the same order. Only Phase 2 differs between ar
 
 | Phase | Site (repo · port) | Interventions | Role | ~Time |
 |---|---|---|---|---|
-| 0 Setup | Session runner · 5180 | — | Consent, hBand on, eye-tracker calibration, 60 s rest (first 30 s = pupil baseline; whole rest = heart-rate baseline), 60 s mental arithmetic (count back by 17) → per-person load reference | 8 min |
+| 0 Setup | Session runner · 5180 | — | Consent, wired-mouse check, eye-tracker calibration, 60 s rest (first 30 s = pupil baseline), 60 s mental arithmetic (count back by 17) → per-person load reference | 8 min |
 | 1 Baseline | PaperNook / bags (`c2-darkpatterns` · 5181) | Off for everyone | Baseline susceptibility: covariate and moderator | 10 min |
 | 2 Aided | TechBuy / laptops (`darkPatternWebsite-Interventions` · 5182) | Static or Adaptive, randomized | The manipulation | 12 min |
 | 3 Transfer | NutriNova / protein (`c3-nodarkpatterns` · 5183) | Off for everyone | Primary outcome: independent resistance | 12 min |
@@ -59,7 +59,7 @@ Low load = normalised load ≤ 0.30 for two 5-s windows with a tactic's element 
 ## Physiological recording
 
 - **GP3 eye tracker:** gaze (did they see it?) and pupil-based load. Load is the only physiological signal the adaptive arm reacts to.
-- **hBand heart-rate watch:** recorded for the whole session, identically in both arms, as an outcome measure (arousal and stress from urgency and shaming; HRV per phase). It deliberately does **not** feed the adaptive engine. Otherwise Adaptive and Static would differ in more than contingency on behaviour and load. The unused `telemetry_service/` (heart-rate-driven intervention states) stays disconnected for this study.
+- **Mouse tracking** (replaces the hBand heart-rate watch): recorded in all three shops, identically in both arms, as an outcome measure. It gives hover dwell on each tactic, the curvature and reversals of the final reach before every decision (`changed_mind` / `direct` …), idle time and disengagement. Rule base with every threshold: `study/MOUSE_RULES.md`. It does **not** add any trigger. The adaptive hover-before-click trigger (400 ms) was already in the design, and R2 reuses that value. The unused `telemetry_service/` (heart-rate-driven intervention states) stays disconnected.
 
 ## Hypotheses
 

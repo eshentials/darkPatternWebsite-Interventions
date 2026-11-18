@@ -8,10 +8,10 @@
  *   - Accepts a Participant_ID that must exist in the pre-generated
  *     randomization list. The arm is never shown or chosen here; TechBuy looks
  *     it up itself.
- *   - Owns both recorders for the whole session (Phase 0 → 4): the GP3 eye
- *     tracker (eyetracker/eyetracker.py) and the hBand heart-rate band
- *     (heartrate/hrband.py). Every phase marker is written into both raw files
- *     and the clock offset of each is measured.
+ *   - Owns the GP3 eye tracker (eyetracker/eyetracker.py) for the whole
+ *     session (Phase 0 → 4). Every phase marker is written into its raw file
+ *     and its clock offset is measured. Mouse tracking runs inside the shops
+ *     (src/components/MouseTracker.jsx; rules in study/MOUSE_RULES.md).
  *   - Runs Phase 0 (rest baseline + mental arithmetic) and stores the
  *     per-participant cognitive-load reference TechBuy normalises against.
  *   - Opens each site with ?pid=…&phase=…, so every event carries both.
@@ -84,11 +84,10 @@ const appendSessionLog = async (pid, entry) => {
 const current = { participantId: null, phase: 0 };
 
 // ── Recording devices ────────────────────────────────────────────────────────
-// Both recorders run for the whole session, receive every phase marker, and
-// write raw samples stamped with this computer's clock.
+// The recorder runs for the whole session, receives every phase marker, and
+// writes raw samples stamped with this computer's clock.
 //   eye  GP3 via Gazepoint Control → eyetracker/raw/<pid>_*.csv (+ live load windows)
-//   hr   hBand heart-rate band (BLE) → heartrate/raw/<pid>_*.csv  (recorded only)
-const HR_DIR = path.join(REPO_DIR, 'heartrate');
+// Mouse data needs no device process: the shops log it with every other event.
 
 const DEVICES = {
   eye: {
@@ -105,14 +104,6 @@ const DEVICES = {
     readyOn: 'device_ready',
     failOn: { start_failed: 'Could not connect to Gazepoint Control — is it running and calibrated?',
               connection_failed: 'Could not connect to Gazepoint Control' },
-  },
-  hr: {
-    label: 'hBand heart-rate band',
-    script: path.join(HR_DIR, 'hrband.py'),
-    lock: null,
-    args: (pid) => ['--output-dir', HR_DIR, '--participant', pid],
-    readyOn: 'connected',
-    failOn: { start_failed: 'Heart-rate recorder could not start (is "bleak" installed?)' },
   },
 };
 
@@ -149,9 +140,8 @@ const startDevice = (kind, pid) => {
       if (status.type === 'baseline_complete') dev.status.baseline_complete = true;
       if (status.type === 'disconnected') dev.status.ready = false;
       if (def.failOn[status.type]) dev.status.last_error = def.failOn[status.type];
-      if (status.type === 'hr_sample') dev.status.last = status.data;
       if (status.type === 'marker') dev.pendingMarkers.get(status.data?.label)?.(status.data?.epoch_ms);
-      appendSessionLog(pid, { source: kind === 'eye' ? 'eyetracker' : 'heartrate', event_type: `${kind}_${status.type}`, data: status.data ?? null }).catch(() => {});
+      appendSessionLog(pid, { source: 'eyetracker', event_type: `${kind}_${status.type}`, data: status.data ?? null }).catch(() => {});
     });
   });
   dev.process.stderr.on('data', (chunk) => process.stderr.write(`[${kind}] ${chunk}`));
@@ -198,7 +188,7 @@ const markDevice = (kind, label) => new Promise((resolve) => {
   dev.process.stdin.write(`${JSON.stringify({ type: 'mark', label })}\n`);
 });
 
-/** Marks every running device; returns { eye: {...}, hr: {...} }. */
+/** Marks every running device; returns { eye: {...} }. */
 const markAll = async (label) => {
   const entries = await Promise.all(Object.keys(DEVICES).map(async (kind) => [kind, await markDevice(kind, label)]));
   return Object.fromEntries(entries);
@@ -364,7 +354,6 @@ const routes = {
     const latest = entries[entries.length - 1] ?? null;
     return {
       eye: { ...devices.eye.status, latest_epoch_ms: latest?.epoch_ms ?? null, windows: entries.length },
-      hr: { ...devices.hr.status },
     };
   },
 

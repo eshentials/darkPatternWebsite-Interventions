@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const state = {
   config: null, pid: null, showTrustItems: false, phase0: {},
-  eyeSkipped: false, eyeReady: false, hrSkipped: false, hrReady: false,
+  eyeSkipped: false, eyeReady: false, 
 };
 
 const log = (msg) => {
@@ -111,11 +111,11 @@ $('login-form').addEventListener('submit', async (e) => {
 const updatePhase0Buttons = () => {
   const consent = $('consent').checked && Boolean(state.loginCreated);
   const eyeReady = state.eyeSkipped || state.eyeReady;
-  const hrReady = state.hrSkipped || state.hrReady;
+  const mouseReady = $('mouse-check').checked;
   // Consent and the participant's login must be done, and both recorders
   // running (or explicitly skipped), before the rest period — the rest period
   // is the baseline for both recorders.
-  $('btn-rest').disabled = !(consent && eyeReady && hrReady) || state.phase0.restDone;
+  $('btn-rest').disabled = !(consent && eyeReady && mouseReady) || state.phase0.restDone;
   $('btn-arith').disabled = !state.phase0.restDone || state.phase0.arithDone;
 };
 
@@ -139,20 +139,6 @@ const pollDevices = () => {
         setBadge($('eye-status'), 'process exited — see terminal', 'err');
       }
     }
-    if (!state.hrSkipped && $('btn-hr-start').disabled) {
-      if (s.hr.last_error) setBadge($('hr-status'), s.hr.last_error, 'err');
-      else if (s.hr.ready) {
-        state.hrReady = true;
-        const last = s.hr.last;
-        const contact = last?.sensor_contact === false ? ' · NO SKIN CONTACT' : '';
-        setBadge($('hr-status'), last ? `recording · ${last.hr_bpm} bpm${contact}` : 'connected, waiting for beats',
-          contact ? 'warn' : 'ok');
-      } else if (s.hr.running) setBadge($('hr-status'), 'searching for hBand… (wake the band / check Bluetooth)', 'warn');
-      else {
-        state.hrReady = false;
-        setBadge($('hr-status'), 'recorder exited — see terminal', 'err');
-      }
-    }
     updatePhase0Buttons();
   }, 1500);
 };
@@ -169,7 +155,6 @@ const startDevice = async (kind, button, badge) => {
 };
 
 $('btn-eye-start').addEventListener('click', () => startDevice('eye', $('btn-eye-start'), $('eye-status')));
-$('btn-hr-start').addEventListener('click', () => startDevice('hr', $('btn-hr-start'), $('hr-status')));
 
 $('btn-eye-skip').addEventListener('click', async () => {
   state.eyeSkipped = true;
@@ -178,10 +163,8 @@ $('btn-eye-skip').addEventListener('click', async () => {
   updatePhase0Buttons();
 });
 
-$('btn-hr-skip').addEventListener('click', async () => {
-  state.hrSkipped = true;
-  setBadge($('hr-status'), 'skipped (no heart-rate data this session)', 'warn');
-  await api('POST', '/api/device/skipped', { kind: 'hr', reason: 'experimenter skipped' });
+$('mouse-check').addEventListener('change', async () => {
+  if ($('mouse-check').checked) await sessionEvent('mouse_setup_confirmed', { phase: 0 });
   updatePhase0Buttons();
 });
 
@@ -547,7 +530,7 @@ $('btn-debrief').addEventListener('click', async () => {
 });
 
 $('btn-end').addEventListener('click', async () => {
-  if (!confirm(`End the session for ${state.pid}? This stops the eye tracker and the heart-rate band.`)) return;
+  if (!confirm(`End the session for ${state.pid}? This stops the eye tracker.`)) return;
   await api('POST', '/api/session/end');
   clearInterval(devicePoll);
   setBadge($('session-badge'), `Ended: ${state.pid}`, 'muted');

@@ -16,7 +16,7 @@ See `DESIGN.md` (arms, hypotheses, decisions), `SCORING.md` (coverage matrix, re
 
 ```bash
 npm install                                  # in each of the three folders
-pip install -r study/requirements.txt        # numpy, bleak (hBand), pylsl (optional), pandas, scipy
+pip install -r study/requirements.txt        # numpy, pylsl (optional), pandas, scipy
 ```
 
 The randomization list `randomization.csv` (P001–P042, static vs adaptive, seed 69917951) is already generated. Do not regenerate it; the script refuses to overwrite it. A 6-person pilot list (`PILOT01`–`PILOT06`) is in `randomization_pilot.csv`.
@@ -28,18 +28,18 @@ Run everything (Gazepoint Control, the three sites, the runner, the browser) on 
 | Device | How it connects | Script (started by the runner) | Raw file | Used for |
 |---|---|---|---|---|
 | Gazepoint GP3 | Gazepoint Control's OpenGaze server, TCP 127.0.0.1:4242 (`GAZEPOINT_HOST` / `--gp-host` to change) | `eyetracker/eyetracker.py` | `eyetracker/raw/<pid>_*.csv`: every sample (fixation x/y/duration/id, pupils, blink, GP3 time and counter) | Gaze on patterns and interventions; pupil-based load (live input to the adaptive arm, plus a measure) |
-| hBand heart-rate watch | Bluetooth LE, standard Heart Rate Service (0x180D / 0x2A37); found by the name "hBand" (`HR_DEVICE_NAME`, or `HR_DEVICE_ADDRESS` if several are nearby) | `heartrate/hrband.py` | `heartrate/raw/<pid>_*.csv`: heart rate per notification, RR intervals when the band sends them, skin contact | Measure only: heart rate and HRV per phase and around patterns. Never triggers anything |
+| Mouse | Wired USB mouse, default pointer speed, browser zoom 100 % (no trackpad) | `src/components/MouseTracker.jsx` in all three shops | `mouse_hover`, `mouse_decision`, `mouse_idle`, `mouse_window` events in each shop's `database/event_logs.jsonl` | Measure only: hover dwell, decision-reach curvature, idle time. Rules: `study/MOUSE_RULES.md` |
 
-The runner starts both in Phase 0, before the rest period, so the rest period is the baseline for both. It writes every phase marker into both raw files and logs each device's clock offset (`device_markers` in `session_log.jsonl`). If the band drops out, `hrband.py` writes an `hr_disconnected` marker and reconnects by itself.
+The runner starts the eye tracker in Phase 0, before the rest period, writes every phase marker into its raw file and logs its clock offset (`device_markers` in `session_log.jsonl`). Mouse data needs no separate recorder: the shops log it with every other event, on the browser clock.
 
-**Pilot check for the hBand:** many wrist bands send heart rate only, without RR intervals. `participants_wide.csv` has `RR_Available`. If it is False, HRV (RMSSD) is unavailable and only heart rate can be analysed.
+**Pilot check for the mouse:** look at `Mouse_Decisions_Scored_P*`. Most key decisions should be scorable (reach ≥ 50 px).
 
 ## Each session
 
-1. Put the hBand on the participant's wrist and switch Bluetooth on. Start Gazepoint Control and calibrate the participant.
+1. Plug in the wired mouse (disable or move away the trackpad). Start Gazepoint Control and calibrate the participant.
 2. `bash study/start-all.sh` (Windows: `powershell -ExecutionPolicy Bypass -File study\start-all.ps1`), then open http://localhost:5180 (the runner checks that all three sites respond).
 3. Enter the Participant ID and click **Start session**. The ID must be in the list, and a second session with the same ID is refused.
-4. **Phase 0.** Confirm consent, **Start heart-rate band** (wait for a bpm reading), then **Start eye tracker**. This records the raw gaze file and starts a fresh pupil baseline. The rest period cannot start until both are running or explicitly skipped. Run **60 s rest**, then **60 s arithmetic**. The runner stores the participant's load reference.
+4. **Phase 0.** Confirm consent, tick the **wired mouse** check, then **Start eye tracker**. This records the raw gaze file and starts a fresh pupil baseline. The rest period cannot start until the mouse is confirmed and the eye tracker is running or explicitly skipped. Run **60 s rest**, then **60 s arithmetic**. The runner stores the participant's load reference.
 5. **Phases 1–3.** Click **Open site** for each phase in turn. After **Mark phase complete**, the participant rates that site (NASA-TLX + satisfaction) before the next one opens. The site opens with `?pid=…&phase=…`; the participant logs in and follows the Start/End Task buttons in the header. Run the browser **full screen** so the AOI coordinates match the eye tracker. Click **Mark phase complete** after Task 3.
 6. **Phase 4.** Open the questionnaire (participant), then the debrief, then **End session** (stops both recorders).
 
@@ -54,9 +54,8 @@ Never type `?arm=` in a URL during real sessions. It only works when there is no
 | Load reference | `study/sessions/<pid>/load_reference.json` |
 | Questionnaire | `study/sessions/<pid>/questionnaire.json` |
 | Raw gaze (one row per sample, epoch ms) | `eyetracker/raw/<pid>_<start>.csv` |
-| Raw heart rate / RR (epoch ms) | `heartrate/raw/<pid>_<start>.csv` |
 
-`study/sessions/`, `study/analysis/output/`, `eyetracker/raw/` and `heartrate/raw/` are git-ignored so participant data is not pushed to GitHub. `database/event_logs.jsonl` is still tracked in all three repos; untrack it (`git rm --cached`) before real data collection if the repos are public.
+`study/sessions/`, `study/analysis/output/`, and `eyetracker/raw/` are git-ignored so participant data is not pushed to GitHub. `database/event_logs.jsonl` is still tracked in all three repos; untrack it (`git rm --cached`) before real data collection if the repos are public.
 
 ## Analysis
 
@@ -69,4 +68,4 @@ Rscript study/analysis/robustness_glmer.R   # mixed logistic robustness check
 
 ## Clocks
 
-Everything runs on one computer, so the browsers (`Date.now()`), the runner (Node), the eye tracker and the heart-rate recorder (both Python `time.time()`) share the system clock. The runner measures each recorder's offset at every marker (`device_markers.eye.offset_ms`, `device_markers.hr.offset_ms`), and every site event carries both `epoch_ms` (browser) and `server_epoch_ms`. The analysis applies each device's median offset to its timestamps. If you move the eye tracker to a second computer, this no longer holds: sync the clocks (NTP) and check the offsets in the pilot.
+Everything runs on one computer, so the browsers (`Date.now()`), the runner (Node) and the eye tracker (Python `time.time()`) share the system clock. The runner measures the recorder's offset at every marker (`device_markers.eye.offset_ms`), and every site event carries both `epoch_ms` (browser) and `server_epoch_ms`. The analysis applies each device's median offset to its timestamps. If you move the eye tracker to a second computer, this no longer holds: sync the clocks (NTP) and check the offsets in the pilot.

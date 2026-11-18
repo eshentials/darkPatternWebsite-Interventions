@@ -8,6 +8,7 @@ import { InterventionProvider, useIntervention } from './context/InterventionCon
 import { EyeTrackingProvider, useEyeTracking } from './context/EyeTrackingContext';
 import Header from './components/Header';
 import AoiTracker from './components/AoiTracker';
+import MouseTracker from './components/MouseTracker';
 import { AdaptivePromptTray } from './components/Interventions';
 import { isStudyMode } from './lib/study';
 import Home from './pages/Home';
@@ -43,6 +44,7 @@ function StudyInstrumentation() {
   return (
     <>
       <AoiTracker onSnapshot={handleSnapshot} />
+      <MouseTracker />
       <AdaptivePromptTray />
       {!isStudyMode() && (
         <div className="fixed bottom-2 left-2 z-[70] rounded bg-black/70 px-2 py-1 text-[10px] text-white">

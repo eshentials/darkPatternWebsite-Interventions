@@ -12,7 +12,7 @@ Inputs (defaults assume the three repos sit side by side in one folder)
   study/randomization.csv, study/randomization_pilot.csv  arm per participant
   study/sessions/<pid>/                                   runner log, load reference, questionnaire
   eyetracker/raw/<pid>_*.csv                              raw fixations (epoch ms)
-  heartrate/raw/<pid>_*.csv                               hBand heart rate + RR intervals (epoch ms)
+  mouse_* events in the three event logs                 mouse tracking (rules: study/MOUSE_RULES.md)
 
 Outputs
   exposures.csv         one row per participant × phase × pattern
@@ -78,6 +78,9 @@ EXPECTED_COLUMNS = [
     "aois", "pattern_type", "pattern_types", "user_action", "intervention_layer", "meetsCriteria",
     "productPatterns", "snapshot", "membership_status", "is_sneaked_item",
     "delivery", "trigger_reason", "hover_ms", "ticks", "decision", "feedback_kind",
+    # mouse tracking (MOUSE_RULES.md)
+    "dwell_ms", "considered", "scorable", "trajectory_class", "mad_ratio", "auc_ratio", "x_flips",
+    "hesitations", "competitor_ms", "movement_ms", "pointer_type", "window_ms", "distance_px", "idle_ms", "disengaged",
 ]
 
 # Self-check items → the tactic each one addresses (interventionConfig.js SELF_CHECK).
@@ -226,24 +229,6 @@ def phase_windows(session_log: pd.DataFrame) -> dict:
     return windows
 
 
-def load_heart_rate(pid: str, offset_ms: float) -> pd.DataFrame:
-    """hBand samples on the Node clock. RR intervals are cleaned for HRV."""
-    files = sorted(glob.glob(str(REPO / "heartrate" / "raw" / f"{pid}_*.csv")))
-    if not files:
-        return pd.DataFrame(columns=["epoch_ms", "hr_bpm", "rr_ms"])
-    hr = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
-    hr = hr[hr["marker"].isna()].copy()
-    hr["epoch_ms"] = pd.to_numeric(hr["epoch_ms"], errors="coerce") - offset_ms
-    hr["hr_bpm"] = pd.to_numeric(hr["hr_bpm"], errors="coerce")
-    hr["rr_ms"] = pd.to_numeric(hr["rr_ms"], errors="coerce")
-    # Physiological range, and drop beats that jump > 20% from the previous one (ectopic / missed beats).
-    rr = hr["rr_ms"].where(hr["rr_ms"].between(300, 2000))
-    rr = rr.where((rr / rr.shift(1) - 1).abs().fillna(0) <= 0.2)
-    hr["rr_ms"] = rr
-    hr.loc[~hr["hr_bpm"].between(30, 220), "hr_bpm"] = np.nan
-    return hr.sort_values("epoch_ms").reset_index(drop=True)
-
-
 # ── Pupil (Krejtz et al., 2018) ──────────────────────────────────────────────
 # Low-pass Butterworth filter on the raw pupil signal, then express it relative
 # to a whole neutral period (the Phase 0 rest) rather than a 2-s pre-stimulus
@@ -326,18 +311,53 @@ def first_option_look(fixations: pd.DataFrame, snapshots: pd.DataFrame, pattern:
     return (first_role, resistant_at)
 
 
-def rmssd(rr: pd.Series) -> float:
-    rr = rr.dropna()
-    if len(rr) < 10:
-        return np.nan
-    return float(np.sqrt(np.mean(np.diff(rr.to_numpy()) ** 2)))
+def mouse_decision_for(ev: pd.DataFrame, pattern: str) -> pd.Series | None:
+    """R3 (MOUSE_RULES.md): the LAST scorable click on this tactic's element = the final decision."""
+    dec = ev[ev["event_type"] == "mouse_decision"]
+    if dec.empty:
+        return None
+    ids = set(DECISION_PAGES.get(pattern, {}).values())
+    hit = dec[(dec["pattern_type"] == pattern) | dec["element_id"].isin(ids)]
+    hit = hit[hit["scorable"] == True]  # noqa: E712
+    return hit.iloc[-1] if not hit.empty else None
 
 
-def hr_mean(hr: pd.DataFrame, t_from: float, t_to: float) -> float:
-    if hr.empty or pd.isna(t_from) or pd.isna(t_to):
-        return np.nan
-    sel = hr[(hr["epoch_ms"] >= t_from) & (hr["epoch_ms"] < t_to)]["hr_bpm"]
-    return float(sel.mean()) if sel.notna().any() else np.nan
+def mouse_columns(ev: pd.DataFrame, pattern: str) -> dict:
+    hov = ev[(ev["event_type"] == "mouse_hover") & (ev["pattern_type"] == pattern)]
+    d = mouse_decision_for(ev, pattern)
+    get = lambda k: d.get(k) if d is not None else np.nan  # noqa: E731
+    return {
+        # R2: total dwell on the tactic's elements, and number of "considered" hovers (≥ 400 ms).
+        "Mouse_Hover_Pattern_ms": float(pd.to_numeric(hov["dwell_ms"], errors="coerce").sum()) if not hov.empty else 0.0,
+        "Mouse_Considered_Hovers": int((hov.get("considered") == True).sum()) if not hov.empty else 0,  # noqa: E712
+        # R3: final decision reach on this tactic.
+        "Decision_Trajectory_Class": get("trajectory_class") if d is not None else "",
+        "Decision_MAD_Ratio": get("mad_ratio"),
+        "Decision_AUC_Ratio": get("auc_ratio"),
+        "Decision_X_Flips": get("x_flips"),
+        "Decision_Hesitations": get("hesitations"),
+        "Decision_Competitor_ms": get("competitor_ms"),
+        "Decision_Movement_ms": get("movement_ms"),
+    }
+
+
+def mouse_phase_summary(ev: pd.DataFrame, p: int) -> dict:
+    """R4–R6 per phase: activity, idle share, disengagement, changed-mind share, device check."""
+    win = ev[ev["event_type"] == "mouse_window"]
+    idle = ev[ev["event_type"] == "mouse_idle"]
+    dec = ev[(ev["event_type"] == "mouse_decision") & (ev["scorable"] == True)]  # noqa: E712
+    total = pd.to_numeric(win.get("window_ms"), errors="coerce").sum() if not win.empty else 0
+    pointer = set(win.get("pointer_type", pd.Series(dtype=object)).dropna()) | set(dec.get("pointer_type", pd.Series(dtype=object)).dropna())
+    return {
+        f"Mouse_Distance_px_P{p}": float(pd.to_numeric(win.get("distance_px"), errors="coerce").sum()) if not win.empty else np.nan,
+        f"Mouse_Idle_Share_P{p}": float(pd.to_numeric(win["idle_ms"], errors="coerce").sum() / total) if total else np.nan,
+        f"Mouse_Disengaged_Episodes_P{p}": int((idle.get("disengaged") == True).sum()) if not idle.empty else 0,  # noqa: E712
+        f"Mouse_Decisions_Scored_P{p}": len(dec),
+        f"Mouse_ChangedMind_Share_P{p}": float((dec["trajectory_class"] == "changed_mind").mean()) if len(dec) >= 3 else np.nan,  # R6
+        f"Mouse_Median_MAD_Ratio_P{p}": float(pd.to_numeric(dec["mad_ratio"], errors="coerce").median()) if len(dec) >= 3 else np.nan,
+        # R6: any non-mouse pointer (trackpad reports "mouse" too, so this only catches touch/pen).
+        f"Mouse_Pointer_Types_P{p}": ";".join(sorted(pointer)),
+    }
 
 
 def load_fixations(pid: str, offset_ms: float) -> pd.DataFrame:
@@ -565,18 +585,16 @@ def build(out_dir: Path) -> None:
     events = load_events()
     arms = load_arms()
     rows = []
-    hr_rows = []
+    summary_rows = []
 
     for pid, pev in events.groupby("study_participant_id"):
         slog = load_session_log(pid)
         ref = load_reference(pid)
         offset = device_clock_offset(slog, "eye")
-        hr_offset = device_clock_offset(slog, "hr")
         fixations = load_fixations(pid, offset)
-        heart = load_heart_rate(pid, hr_offset)
         pwin = phase_windows(slog)
         rest = pwin.get("rest")
-        hr_rest = hr_mean(heart, *rest) if rest else np.nan
+        mouse_summary = {}
         pupil = load_pupil(pid, offset)
         pupil_rest = mean_in(pupil, "pupil_mm", *rest) if rest else np.nan
         site_ratings = load_site_ratings(pid)
@@ -589,6 +607,7 @@ def build(out_dir: Path) -> None:
             if ev.empty:
                 continue
             t_start, t_end = ev["epoch_ms"].min(), ev["epoch_ms"].max()
+            mouse_summary.update(mouse_phase_summary(ev, phase))
             interventions = ev[(ev["event_type"] == "intervention_event") & (ev["user_action"] == "shown")] \
                 if {"user_action", "pattern_types"} <= set(ev.columns) else ev.iloc[0:0]
             exposed = ev[ev["event_type"] == "dp_exposed"]
@@ -637,10 +656,8 @@ def build(out_dir: Path) -> None:
                     "Load_Pre": load_around(windows, ref_t, before=True),
                     "Load_Post": load_around(windows, ref_t, before=False),
                     "Load_Reference_Usable": bool(ref and ref.get("usable")),
-                    # Heart rate relative to the Phase 0 rest mean, 10 s before / after the same
-                    # reference moment as the load columns. Exploratory.
-                    "HR_Pre_vs_Rest": hr_mean(heart, ref_t - 10_000, ref_t) - hr_rest,
-                    "HR_Post_vs_Rest": hr_mean(heart, ref_t, ref_t + 10_000) - hr_rest,
+                    # Mouse tracking (study/MOUSE_RULES.md). Exploratory.
+                    **mouse_columns(ev, pattern),
                     # Filtered pupil, % vs the Phase 0 rest mean (Krejtz et al., 2018). Exploratory.
                     "Pupil_Pre_vs_Rest_pct": pct_vs(mean_in(pupil, "pupil_mm", ref_t - 10_000, ref_t), pupil_rest),
                     "Pupil_Post_vs_Rest_pct": pct_vs(mean_in(pupil, "pupil_mm", ref_t, ref_t + 10_000), pupil_rest),
@@ -649,19 +666,12 @@ def build(out_dir: Path) -> None:
                                first_option_look(fixations, snapshots_all, pattern, t_start, t_end)
                                if pattern in DECISION_PAGES else (None, np.nan))),
                     "Eye_Clock_Offset_ms": offset,
-                    "HR_Clock_Offset_ms": hr_offset,
                 })
 
-        # Per-phase heart-rate summary (one row per participant, merged into the wide table)
-        hr_rows.append({
+        # Per-participant summary (merged into the wide table)
+        summary_rows.append({
             "Participant_ID": pid,
-            "HR_Rest_bpm": hr_rest,
-            "RMSSD_Rest_ms": rmssd(heart[(heart["epoch_ms"] >= rest[0]) & (heart["epoch_ms"] < rest[1])]["rr_ms"])
-            if rest and not heart.empty else np.nan,
-            "RR_Available": bool(heart["rr_ms"].notna().any()) if not heart.empty else False,
-            **{f"HR_P{p}_bpm": hr_mean(heart, *pwin[p]) if p in pwin else np.nan for p in (1, 2, 3)},
-            **{f"RMSSD_P{p}_ms": rmssd(heart[(heart["epoch_ms"] >= pwin[p][0]) & (heart["epoch_ms"] < pwin[p][1])]["rr_ms"])
-               if p in pwin and not heart.empty else np.nan for p in (1, 2, 3)},
+            **mouse_summary,
             # Phase 0 manipulation check: pupil during arithmetic vs rest (should be > 0).
             "Pupil_Arith_vs_Rest_pct": pct_vs(mean_in(pupil, "pupil_mm", *pwin["arith"]), pupil_rest)
             if "arith" in pwin else np.nan,
@@ -706,8 +716,8 @@ def build(out_dir: Path) -> None:
     per_pattern.columns = [f"P{p}_{pat}" for p, pat in per_pattern.columns]
     catch = exposures[exposures["Catch_Pattern"]].set_index("Participant_ID")["Resisted"].rename("Catch_Resisted")
     wide = wide.reset_index().set_index("Participant_ID").join(per_pattern).join(catch)
-    if hr_rows:
-        wide = wide.join(pd.DataFrame(hr_rows).set_index("Participant_ID"))
+    if summary_rows:
+        wide = wide.join(pd.DataFrame(summary_rows).set_index("Participant_ID"))
     wide = wide.reset_index()
     wide.to_csv(out_dir / "participants_wide.csv", index=False)
     print(f"Wrote {len(exposures)} exposure rows and {len(wide)} participants to {out_dir}")

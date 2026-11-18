@@ -39,6 +39,7 @@ export const LoggingProvider = ({ children }) => {
     try {
       await fetch('/api/log-event', {
         method: 'POST',
+        keepalive: true, // still delivered if the page is unloading
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(logEntry),
       });
