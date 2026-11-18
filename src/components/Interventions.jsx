@@ -111,10 +111,11 @@ export const AssistantCard = ({
 
 /**
  * Declares the tactics on a page (every arm) and, in the STATIC arm, shows
- * their messages at page load. Adaptive and none arms render nothing here.
+ * the messages of tactics not yet shown in this task, at page load. Adaptive
+ * and none arms render nothing here.
  */
 export const TacticPanel = ({ taskId, patterns, placement, numbered = false, className = '' }) => {
-  const { arm, registerPagePatterns, unregisterPagePatterns, deliverStatic } = useIntervention();
+  const { arm, registerPagePatterns, unregisterPagePatterns, deliverStatic, shownOnThisPage } = useIntervention();
   const id = useId();
   const key = [...patterns].sort().join(',');
 
@@ -127,12 +128,15 @@ export const TacticPanel = ({ taskId, patterns, placement, numbered = false, cla
     if (arm === 'static' && patterns.length > 0) deliverStatic(taskId, patterns, placement);
   }, [arm, key, taskId, placement, deliverStatic]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (arm !== 'static' || patterns.length === 0) return null;
+  // Once per task: only tactics first delivered on this page are listed here;
+  // tactics already shown on an earlier page keep just their markers.
+  const shownHere = patterns.filter((p) => shownOnThisPage(p));
+  if (arm !== 'static' || shownHere.length === 0) return null;
   return (
     <AssistantCard
       taskId={taskId}
       layer="static"
-      lines={patternInfoLines(patterns)}
+      lines={patternInfoLines(shownHere)}
       placement={placement}
       numbered={numbered}
       className={className}

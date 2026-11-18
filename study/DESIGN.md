@@ -20,7 +20,7 @@ The order is fixed, so the Phase 1 → Phase 3 change is not learning on its own
 
 The study runs two arms, **Static** and **Adaptive** (`randomization.csv`: P001–P042, 21 each, seed 69917951). The arm comes from that list via `/api/study/config`; the experimenter never sees or chooses it. A `none` mode still exists in the code for development and the pilot list.
 
-Every tactic's message is delivered **once per page in both arms**. The arms differ only in *when* it appears and in the short opening sentence of an adaptive prompt (`src/data/interventionConfig.js`, `src/context/InterventionContext.jsx`).
+Every tactic's message is delivered **once per task in both arms** (static: on the first page where the tactic appears; later pages show only its markers). Pilot PILOT03 showed per-page counting gave the static arm 1.44 messages per tactic vs 1 in adaptive. The arms differ only in *when* it appears and in the short opening sentence of an adaptive prompt (`src/data/interventionConfig.js`, `src/context/InterventionContext.jsx`).
 
 | | Static | Adaptive |
 |---|---|---|

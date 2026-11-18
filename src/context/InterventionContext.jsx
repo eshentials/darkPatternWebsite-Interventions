@@ -24,14 +24,17 @@ import { getStudyContext, setStudyArm } from '../lib/study';
 /*
  * Delivery model (equal dose; see interventionConfig.js and study/DESIGN.md)
  *
- * Every tactic's message is delivered at most ONCE per page (pathname) per
- * session, in both aided arms:
- *   static   → when the page loads (TacticPanel)
+ * Every tactic's message is delivered ONCE per task in both aided arms (each
+ * tactic belongs to one task, so this is once per session):
+ *   static   → on the first page where the tactic appears, at page load
+ *              (TacticPanel). Later pages show only its numbered markers.
  *   adaptive → when a behavioural / load trigger names it; otherwise at the
- *              page's decision moment (fallback): the add-to-cart click on
- *              product pages, inside the self-check at checkout and on the
- *              membership choice, and after a fixed time on cancellation pages.
- * "delivered" is tracked per pathname so the arms can be compared exactly.
+ *              task's decision moment (fallback) for every tactic the
+ *              participant has met in that task: the add-to-cart click,
+ *              inside the self-check at checkout and on the membership
+ *              choice, and after a fixed time on cancellation pages.
+ * Pilot PILOT03 showed that counting per page gave the static arm more
+ * messages (a tactic on two pages was shown twice); per task keeps it equal.
  */
 
 const InterventionContext = createContext();
@@ -128,7 +131,9 @@ export const InterventionProvider = ({ children }) => {
   const routeTaskRef = useRef(routeTask);
   routeTaskRef.current = routeTask;
 
-  const deliveredByPath = useRef(new Map()); // pathname → Set(pattern)
+  const delivered = useRef(new Set());          // tactics delivered this session (once per task)
+  const firstShownOn = useRef(new Map());        // tactic → pathname where it was delivered
+  const encountered = useRef(new Set());         // tactics on any page the participant has opened
   const [deliveredVersion, setDeliveredVersion] = useState(0);
   const pagePatternsById = useRef(new Map()); // registration id → { path, patterns }
 
@@ -152,13 +157,15 @@ export const InterventionProvider = ({ children }) => {
   }, [logEvent]);
 
   // ── Delivery bookkeeping ─────────────────────────────────────────────────
-  const deliveredSet = () => {
-    const path = pathnameRef.current;
-    if (!deliveredByPath.current.has(path)) deliveredByPath.current.set(path, new Set());
-    return deliveredByPath.current.get(path);
-  };
+  const deliveredSet = () => delivered.current;
 
-  const isDelivered = useCallback((pattern) => deliveredSet().has(pattern), [deliveredVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isDelivered = useCallback((pattern) => delivered.current.has(pattern), [deliveredVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** True for a tactic whose message was delivered on the current page. */
+  const shownOnThisPage = useCallback(
+    (pattern) => firstShownOn.current.get(pattern) === pathnameRef.current,
+    [deliveredVersion], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const undelivered = (patterns) => {
     const set = deliveredSet();
@@ -170,7 +177,7 @@ export const InterventionProvider = ({ children }) => {
     const fresh = undelivered(patterns);
     if (fresh.length === 0) return [];
     const set = deliveredSet();
-    fresh.forEach((p) => set.add(p));
+    fresh.forEach((p) => { set.add(p); firstShownOn.current.set(p, pathnameRef.current); });
     setDeliveredVersion((v) => v + 1);
     logIntervention(taskId, layer, 'shown', {
       pattern_types: fresh,
@@ -187,17 +194,14 @@ export const InterventionProvider = ({ children }) => {
   /** Pages declare which tactics they contain (in every arm). */
   const registerPagePatterns = useCallback((id, patterns) => {
     pagePatternsById.current.set(id, { path: pathnameRef.current, patterns });
+    patterns.forEach((p) => encountered.current.add(p));
   }, []);
   const unregisterPagePatterns = useCallback((id) => {
     pagePatternsById.current.delete(id);
   }, []);
-  const pagePatterns = (taskId) => {
-    const all = [];
-    pagePatternsById.current.forEach(({ path, patterns }) => {
-      if (path === pathnameRef.current) all.push(...patterns);
-    });
-    return [...new Set(all)].filter((p) => TASK_PATTERNS[taskId]?.includes(p));
-  };
+  /** Tactics of this task the participant has met on any page so far. */
+  const pagePatterns = (taskId) =>
+    [...encountered.current].filter((p) => TASK_PATTERNS[taskId]?.includes(p));
 
   /** Static arm: a TacticPanel mounted. */
   const deliverStatic = useCallback((taskId, patterns, placement) => {
@@ -521,6 +525,7 @@ export const InterventionProvider = ({ children }) => {
     eyeCognitiveLoad,
     canShow,
     isDelivered,
+    shownOnThisPage,
     deliveredVersion,
     registerPagePatterns,
     unregisterPagePatterns,
@@ -550,6 +555,7 @@ export const InterventionProvider = ({ children }) => {
     eyeCognitiveLoad,
     canShow,
     isDelivered,
+    shownOnThisPage,
     deliveredVersion,
     registerPagePatterns,
     unregisterPagePatterns,
