@@ -3,3 +3,4 @@ numpy        # eyetracker.py, analysis
 pylsl        # optional: also streams gaze to Lab Streaming Layer
 pandas       # analysis
 scipy        # analysis
+pillow       # eyetracker.py: screen luminance (ImageGrab)

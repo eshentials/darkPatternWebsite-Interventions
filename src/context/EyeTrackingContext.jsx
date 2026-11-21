@@ -6,13 +6,20 @@ import { useIntervention } from './InterventionContext';
  * EyeTrackingContext — manages the Gazepoint GP3 eye tracker integration.
  *
  * Lifecycle:
- *   1. On user login (user.key exists) → auto-starts eyetracker.py via /api/eye/start
- *   2. The Python process connects to Gazepoint Control → calibrates → monitors
- *   3. This context polls /api/eye/status every 3s to get latest readings
+ *   1. The session runner starts eyetracker.py for the whole session. This shop
+ *      no longer starts a tracker on login (audit B5: an auto-started tracker
+ *      kept running after P001 and wrote "unknown" data into the live file).
+ *      /api/eye/start still exists for development use only.
+ *   2. The Python process connects to Gazepoint Control → baseline → monitors
+ *   3. This context polls /api/eye/status every 3s for the tracker's state, and
+ *      /api/eye/live every 0.5 s for the latest load window (one every 1 s) and
+ *      the raw gaze samples of the last 2 s (used for gaze-on-pattern rules)
  *   4. On user logout or unmount → stops via /api/eye/stop
  *
  * Cognitive load detection:
- *   - Each 5s window produces a cognitive_load_score (0.0–1.0) and level (Low/Moderate/High)
+ *   - Each 5 s window (a new one every 1 s) produces a cognitive_load_score (0.0–1.0)
+ *     and level (Low/Moderate/High), or level "Invalid" with no score when fewer
+ *     than half its samples have a valid pupil (tracking lost)
  *   - "Elevated" = sustained high cognitive load across multiple windows (streak ≥ 4.0)
  *   - The InterventionContext subscribes to cognitiveLoad via this context
  *     and triggers personalized interventions when cognitive load is elevated
@@ -23,7 +30,8 @@ import { useIntervention } from './InterventionContext';
  */
 const EyeTrackingContext = createContext();
 
-const POLL_INTERVAL_MS = 3000; // Poll every 3s (faster than watch since windows are 5s)
+const POLL_INTERVAL_MS = 3000; // tracker state (running / calibrating / baseline)
+const LIVE_POLL_MS = 500;      // load windows + raw gaze; was 3 s, which added up to 3 s of lag
 
 export const useEyeTracking = () => {
   const context = useContext(EyeTrackingContext);
@@ -35,7 +43,7 @@ export const useEyeTracking = () => {
 
 export const EyeTrackingProvider = ({ children }) => {
   const { user } = useAuth();
-  const { submitEyeSignal } = useIntervention();
+  const { submitEyeSignal, submitGazeSamples } = useIntervention();
   const [eyeStatus, setEyeStatus] = useState({
     running: false,
     connected: false,
@@ -46,14 +54,13 @@ export const EyeTrackingProvider = ({ children }) => {
     latest_entry: null,
     readings_count: 0,
   });
-  const [autoStarted, setAutoStarted] = useState(false);
   const pollRef = useRef(null);
   const prevSequenceRef = useRef(null);
 
   // Derived values from latest entry
   const latestEye = eyeStatus.latest_entry?.eye_data;
   const cognitiveLoadLevel = latestEye?.cognitive_load_level ?? 'Low';
-  const cognitiveLoadScore = latestEye?.cognitive_load_score ?? 0;
+  const cognitiveLoadScore = latestEye?.cognitive_load_score ?? null;
   const cognitiveLoadElevated = latestEye?.cognitive_load_elevated ?? false;
   const pupilDilation = latestEye?.pupil_change_pct ?? 0;
   const gazePosition = useMemo(() => ({
@@ -163,14 +170,7 @@ export const EyeTrackingProvider = ({ children }) => {
     }
   }, []);
 
-  // ── Auto-start on login ──────────────────────────────────
-  useEffect(() => {
-    if (user?.key !== undefined && user?.key !== null && !autoStarted) {
-      setAutoStarted(true);
-      console.log('[EyeTrackingContext] Auto-starting eye tracker for user key:', user.key);
-      startEyeTracker(user.key);
-    }
-  }, [user?.key, autoStarted, startEyeTracker]);
+  // (Auto-start on login removed 18 Nov 2026 — only the session runner starts the tracker.)
 
   // ── Polling ──────────────────────────────────────────────
   useEffect(() => {
@@ -186,29 +186,72 @@ export const EyeTrackingProvider = ({ children }) => {
   }, [user?.key, fetchStatus]);
 
   // ── Forward cognitive load to InterventionContext ─────────
-  useEffect(() => {
-    const entry = eyeStatus.latest_entry;
+  const forwardWindow = useCallback((entry) => {
     if (!entry || entry.eye_data?.is_baseline) return;
 
     const seq = entry.sequence_number;
-    if (seq === prevSequenceRef.current) return; // already forwarded
+    if (seq === undefined || seq === prevSequenceRef.current) return; // already forwarded
     prevSequenceRef.current = seq;
 
-    // Forward every window, including Low ones: the adaptive low-load prompt
-    // depends on them. (Previously only non-Low windows were forwarded, so the
-    // low-load trigger could never fire.)
+    // Forward every window, including Low and Invalid ones. Invalid windows
+    // (tracking lost) carry no score; the adaptive rules treat them as
+    // "unknown", never as low load.
     const ed = entry.eye_data;
     if (ed?.cognitive_load_level) {
       submitEyeSignal({
         sequence: seq,
+        epochMs: entry.epoch_ms ?? null,
         level: ed.cognitive_load_level,
-        score: ed.cognitive_load_score ?? 0,
+        valid: ed.valid !== false && typeof ed.cognitive_load_score === 'number',
+        validFraction: ed.pupil_valid_fraction ?? null,
+        score: typeof ed.cognitive_load_score === 'number' ? ed.cognitive_load_score : null,
         elevated: ed.cognitive_load_elevated ?? false,
         pupilChange: ed.pupil_change_pct ?? 0,
         aoiHits: ed.aoi_hits ?? {},
       });
     }
-  }, [eyeStatus.latest_entry, submitEyeSignal]);
+  }, [submitEyeSignal]);
+
+  useEffect(() => {
+    forwardWindow(eyeStatus.latest_entry);
+  }, [eyeStatus.latest_entry, forwardWindow]);
+
+  // ── Live feed: load windows + raw gaze every 0.5 s ───────
+  useEffect(() => {
+    if (user?.key === undefined || user?.key === null) return undefined;
+    let cancelled = false;
+    let busy = false;
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const res = await fetch('/api/eye/live', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        const data = await res.json();
+        if (cancelled) return;
+        if (data?.fresh && data.live) {
+          forwardWindow(data.live.latest_window);
+          submitGazeSamples(data.live.samples ?? [], {
+            gazeValidFraction: data.live.gaze_valid_fraction ?? 0,
+            receivedAt: Date.now(),
+          });
+        } else {
+          submitGazeSamples([], { gazeValidFraction: 0, receivedAt: Date.now(), stale: true });
+        }
+      } catch {
+        // tracker not running
+      } finally {
+        busy = false;
+      }
+    };
+    const id = setInterval(tick, LIVE_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [user?.key, forwardWindow, submitGazeSamples]);
 
   const value = useMemo(() => ({
     eyeStatus,

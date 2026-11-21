@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
@@ -15,7 +15,6 @@ const ProductCard = ({ product }) => {
   const [showAdded, setShowAdded] = useState(false);
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [taskTimer, setTaskTimer] = useState(product.darkPatternRating === 4 ? 59 : 179);
-  const hasLoggedTaskStart = useRef(false);
   const isTaskProduct = product.category === 'Laptops';
   const productPatterns = isTaskProduct ? getProductPatterns(product) : [];
   // Scarcity is only shown on the details page, not on the card.
@@ -31,13 +30,9 @@ const ProductCard = ({ product }) => {
   const hasChoiceBadge = product.darkPatternRating === 3;
   const showUrgencyTimer = product.darkPatternRating === 4;
 
-  React.useEffect(() => {
-    // Log task start for T1 if this is the premium product being rendered
-    if (isPremiumProduct && !hasLoggedTaskStart.current) {
-      hasLoggedTaskStart.current = true;
-      logEvent('T1', 'task_start', null, 'product-card-premium');
-    }
-  }, [isPremiumProduct, logEvent]);
+  // (Removed 18 Nov 2026: every premium card logged its own 'task_start' on
+  // render, so one page view produced several identical events (audit B10).
+  // Task timing comes from the Start/End Task markers in the header.)
 
   const handleAddToCart = (e) => {
     e.preventDefault();

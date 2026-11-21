@@ -40,7 +40,8 @@ EYE_BASELINE_S = 30  # matches the runner's PHASE0.eyeBaselineSeconds
 
 
 def load_raw(pid: str, offset_ms: float) -> pd.DataFrame:
-    files = sorted(glob.glob(str(REPO / "eyetracker" / "raw" / f"{pid}_*.csv")))
+    files = [f for f in sorted(glob.glob(str(REPO / "eyetracker" / "raw" / f"{pid}_*.csv")))
+             if not f.endswith("_luminance.csv")]  # screen-luminance files (since 18 Nov 2026)
     if not files:
         return pd.DataFrame()
     raw = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)

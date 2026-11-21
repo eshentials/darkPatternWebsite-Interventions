@@ -22,9 +22,17 @@ start() {
   echo "started $name (log: study/.logs/$name.log)"
 }
 
-start bag-c2      "$PARENT/c2-darkpatterns"    npm run dev
-start techbuy-c1  "$HERE"                       npm run dev
-start protein-c3  "$PARENT/c3-nodarkpatterns"  npm run dev
+# Each shop is BUILT and served with "vite preview", which never reloads open
+# pages when code changes (audit B7: "npm run dev" hot-reloaded pages during P001).
+# Run this script fresh before every session.
+for dir in "$PARENT/c2-darkpatterns" "$HERE" "$PARENT/c3-nodarkpatterns"; do
+  echo "building $(basename "$dir")…"
+  (cd "$dir" && npm run build >/dev/null)
+done
+
+start bag-c2      "$PARENT/c2-darkpatterns"    npx vite preview
+start techbuy-c1  "$HERE"                       npx vite preview
+start protein-c3  "$PARENT/c3-nodarkpatterns"  npx vite preview
 start runner      "$HERE"                       node study/session-runner/server.mjs
 
 echo

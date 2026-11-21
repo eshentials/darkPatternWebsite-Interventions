@@ -185,9 +185,33 @@ export const LOAD_RULE = {
   //   0 = mean score during the resting baseline, 1 = mean during mental arithmetic.
   // Without a reference the raw eyetracker score (0–1) is used and every
   // decision is logged with load_reference_missing = true.
+  // Windows with too little valid pupil data (tracking lost) have no score:
+  // they reset the low streak and never count as low or high load.
   lowLoadTrigger: 0.30,       // ≤ this for consecutiveLowWindows windows → low-load prompt
   highLoadSuppress: 0.65,     // ≥ this → suppress contingent prompts (never the fallback)
-  consecutiveLowWindows: 2,   // eye windows are 5 s each
+  consecutiveLowWindows: 3,   // windows are 5 s long, one every 1 s: 3 in a row = low over 7 s
+};
+
+/**
+ * Gaze-on-pattern rule (adaptive arm; shadow-logged in the others).
+ * A tagged dark-pattern element that has been on screen for minExposureMs while
+ * the eyes were tracked, and that the participant has looked at for less than
+ * noticedDwellMs in total, is "unseen": the prompt names it. Gaze position is
+ * available within about a second, unlike pupil-based load (5 s windows).
+ * Dwell of ~200 ms is roughly one fixation; GP3 accuracy is about 0.5–1°, so
+ * each element's box is widened by about 1° (≈0.02 of the width and 0.035 of
+ * the height on a 24-inch 1920×1080 screen at 60 cm).
+ */
+export const GAZE_RULE = {
+  minExposureMs: 3000,
+  noticedDwellMs: 200,
+  minValidFraction: 0.5,      // share of the exposure with valid gaze, else no decision yet
+  marginX: 0.02,
+  marginY: 0.035,
+  sampleMs: 1000 / 60,        // GP3 at 60 Hz
+  // Product listing: every card carries badges, most for products the
+  // participant is not considering, so "unseen" there means nothing.
+  excludePaths: ['/', '/products'],
 };
 
 /** Minimum time between two contingent prompts within the same task step. */

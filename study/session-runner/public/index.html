@@ -22,6 +22,7 @@
         <button id="btn-start">Start session</button>
       </div>
       <ul id="site-checks" class="checks"></ul>
+      <p id="code-warning" class="error"></p>
       <p id="start-error" class="error"></p>
     </section>
 
@@ -34,7 +35,7 @@
         </li>
         <li>
           <strong>Create the participant's shop login</strong>
-          <span class="hint">Used to sign in on all three shops (PaperNook, TechBuy, NutriNova). One per participant.</span>
+          <span class="hint">Used to sign in on all three shops (PaperNook, TechBuy, NutriNova). One per participant. Age, gender and role are saved only in this session's folder, not in the shop database.</span>
           <form id="login-form" class="row" style="margin-top: 8px;">
             <label>Age <input id="login-age" type="number" min="16" max="99" required style="width: 80px;" /></label>
             <label>Gender
@@ -64,15 +65,33 @@
           <p id="login-error" class="error"></p>
         </li>
         <li>
+          <button id="btn-preq">Open pre-questionnaire (participant)</button>
+          <span class="hint">Glasses or lenses, handedness, shopping habits. The participant fills it in; it does not mention dark patterns.</span>
+          <span id="preq-done" class="badge muted">pending</span>
+        </li>
+        <li>
           <label><input type="checkbox" id="mouse-check" /> A <strong>wired mouse</strong> is plugged in and the
           trackpad is not used (mouse speed at the default setting, browser zoom 100 %)</label>
           <div class="hint">Mouse movement is recorded by the shops themselves (same in both arms; rules in study/MOUSE_RULES.md). Trackpad paths are not comparable.</div>
         </li>
         <li>
-          Calibrate the participant in <strong>Gazepoint Control</strong> (GP3), leave it running, then
+          Calibrate the participant in <strong>Gazepoint Control</strong> (GP3, 9-point), leave it running, then
           <button id="btn-eye-start">Start eye tracker</button>
           <span id="eye-status" class="badge muted">not started</span>
-          <button id="btn-eye-skip" class="link">continue without eye tracker (pilot only)</button>
+          <div class="row gap">
+            <span id="eye-cal" class="badge muted">calibration: waiting</span>
+            <span id="eye-quality" class="badge muted">tracking quality: waiting (shown about 30 s after start)</span>
+            <span id="eye-lum" class="badge muted">screen brightness: waiting</span>
+          </div>
+          <div class="hint">The rest period unlocks when at least 80 % of samples over the last 30 s have a valid pupil. If not: re-position the participant (about 60 cm, GP3 below the screen centre), recalibrate, and wait.</div>
+          <div id="eye-override" class="row gap hidden">
+            <input id="eye-override-reason" placeholder="Reason to continue below 80 % (session is flagged)" style="flex: 1;" />
+            <button id="btn-eye-override" class="secondary">Continue anyway</button>
+          </div>
+          <div class="row gap">
+            <input id="eye-skip-reason" placeholder="Reason for running without the eye tracker" style="flex: 1;" />
+            <button id="btn-eye-skip" class="link" disabled>continue without eye tracker (session flagged: no gaze)</button>
+          </div>
         </li>
         <li>
           <button id="btn-rest" disabled>Start 60 s rest</button>
@@ -80,8 +99,8 @@
           <span id="rest-done" class="badge muted">pending</span>
         </li>
         <li>
-          <button id="btn-arith" disabled>Start 60 s mental arithmetic</button>
-          <span class="hint">Serial subtraction by 17 (Krejtz et al., 2018), typed answers.</span>
+          <button id="btn-arith" disabled>Start 60 s silent arithmetic</button>
+          <span class="hint">Serial subtraction by 17 (Krejtz et al., 2018), counted silently on a fixation cross; the participant says only the last number, which you type in.</span>
           <span id="arith-done" class="badge muted">pending</span>
         </li>
         <li>
@@ -93,7 +112,7 @@
     <!-- Phases 1–3 -->
     <section id="step-sites" class="card hidden">
       <h2>Phases 1–3 · Shopping sites</h2>
-      <p class="hint">Open each site in order. The participant logs in on each site with their study login, then follows the task buttons in the site header. Mark the phase complete when they finish Task 3 and its forms.</p>
+      <p class="hint">The order of PaperNook and NutriNova depends on the participant (balanced in the allocation list); TechBuy is always Phase 2. "Open site" first shows a 30 s rest screen (fixation cross; the pupil baseline for that shop), then a Continue button that opens the shop. The participant logs in with their study login and follows the task buttons in the shop header. Mark the phase complete when they finish Task 3.</p>
       <div id="phase-list"></div>
     </section>
 
@@ -117,11 +136,32 @@
   <!-- Participant-facing full-screen layers -->
   <div id="screen-rest" class="screen hidden"><div class="cross">+</div></div>
 
+  <!-- Silent arithmetic: instruction, then a fixation cross while counting,
+       then the participant says the last number aloud and the experimenter types it. -->
   <div id="screen-arith" class="screen hidden">
-    <div class="arith">
-      <p class="arith-instr">Count backwards from <strong id="arith-start-n"></strong> in steps of <strong id="arith-step"></strong>.<br />Type each answer and press Enter. Keep going until the screen changes.</p>
-      <input id="arith-input" inputmode="numeric" autocomplete="off" />
+    <div id="arith-instruction" class="arith">
+      <p class="arith-instr">When the cross appears, count backwards <strong>silently</strong> from <strong id="arith-start-n"></strong> in steps of <strong id="arith-step"></strong>.</p>
+      <p class="arith-instr">Keep your eyes on the cross and do not speak or type.<br />When the screen changes, say out loud the last number you reached.</p>
     </div>
+    <div id="arith-cross" class="cross hidden">+</div>
+    <div id="arith-report" class="arith hidden">
+      <p class="arith-instr">Please say out loud the last number you reached.</p>
+      <p class="hint">Experimenter: type the number and press Enter (leave empty if none was given).</p>
+      <input id="arith-final" inputmode="numeric" autocomplete="off" />
+    </div>
+  </div>
+
+  <!-- Before each shop: 30 s rest, then a Continue button (a click is needed to open the shop window). -->
+  <div id="screen-pre-shop" class="screen hidden">
+    <div id="pre-shop-cross" class="cross">+</div>
+    <div id="pre-shop-continue" class="arith hidden">
+      <p class="arith-instr">Thank you. Click Continue to open the next shop.</p>
+      <button id="btn-pre-shop-continue">Continue</button>
+    </div>
+  </div>
+
+  <div id="screen-preq" class="screen scroll hidden">
+    <form id="preq" class="q"></form>
   </div>
 
   <div id="screen-site-ratings" class="screen scroll hidden">

@@ -60,13 +60,15 @@ Four papers inform how cognitive load and gaze are measured. Each section covers
 | Raw NASA-TLX (6 subscales, 0–100) **after each site** rather than once at the end, plus "Overall, how satisfied are you with shopping on [site]?" (1–7) | Runner: `collectSiteRatings()` in `public/app.js`; saved to `sessions/<pid>/site_ratings.json` |
 | Task completion times per site and task, from the Start/End Task markers | `build_exposures.py` → `task_times()`; `Task{k}_Time_P{n}_s` |
 | Exploratory replication: TLX by site, TLX vs time (+), TLX vs satisfaction (−) | `analyze.py` → `exploratory_literature()` |
-| In this design the TLX also checks whether Adaptive feels more demanding than Static (`TLX_P2` by arm) | `participants_wide.csv` |
+| In this design the TLX also checks whether Adaptive feels more demanding than none (`TLX_P2` by arm) | `participants_wide.csv` |
 
 **Not adopted.** A dual-task measure. Schmutz et al. found it insensitive. Here it would also compete for exactly the visual checking and attention the study measures, and add gaze to the screen edge that would contaminate the AOI analysis.
 
 ---
 
 ## 4. *Cognitive load classification during online shopping using deep learning on time series eye movement indices.* Array 29 (2026), 100669
+
+Wibiarna, Fikri, Aliza, Nugraha, Alfarizi, Setiawan, Suhari & Kusrohmaniah. doi:10.1016/j.array.2025.100669. Checked 18 Nov 2026 against the publisher record and a university press release (the full text could not be opened); check the year and figures against the PDF before citing.
 
 **Finding.**
 - Raw eye-movement data recorded during online shopping, treated as time series, classified low vs high load with high accuracy. The best model was an attention-LSTM fully convolutional network (ALSTM-FCN), at about 97.7% accuracy.
@@ -110,7 +112,7 @@ Adaptive arm only. Thresholds are in `LOAD_RULE` in `src/data/interventionConfig
 | Normalised load ≥ **0.65** | Every contingent prompt (low-load or behavioural) is suppressed and logged as `suppressed_high_load`. The person is already working hard, so no friction is added. |
 | Moderate load | No load-driven action. Behavioural triggers work as normal. |
 | Within 45 s of the last prompt for the same task step, or a prompt already visible | Suppressed and logged. |
-| Static and none arms | The same conditions are logged as `shadow_trigger`, with no popup, so fire rates can be compared across arms. |
+| none arm | The same conditions are logged as `shadow_trigger`, with no popup, so fire rates can be compared across arms. |
 
 Every window is logged as a `load_window` event with the raw score, the normalised score and the decision taken.
 

@@ -10,6 +10,7 @@ import {
   CONTINGENT_TRIGGERS,
   FEEDBACK,
   FEEDBACK_VISIBLE_MS,
+  GAZE_RULE,
   LOAD_RULE,
   NEUTRAL_FRAMING,
   PATTERN_INFO,
@@ -19,7 +20,7 @@ import {
   isLayerOn,
   patternInfoLines,
 } from '../data/interventionConfig';
-import { getStudyContext, setStudyArm } from '../lib/study';
+import { getScreenGeometry, getStudyContext, setStudyArm } from '../lib/study';
 
 /*
  * Delivery model (equal dose; see interventionConfig.js and study/DESIGN.md)
@@ -143,6 +144,13 @@ export const InterventionProvider = ({ children }) => {
   const lastContingentAt = useRef({});
   const visibleAois = useRef([]);
   const feedbackTimer = useRef(null);
+  // Gaze on tagged pattern elements, per page (reset on navigation).
+  //   firstSeen[aoiId]: when the element first appeared on screen (epoch ms)
+  //   dwell[aoiId]:     ms of valid gaze inside its widened box since then
+  //   validMs[aoiId]:   ms of valid gaze anywhere since then
+  const newGazePage = () => ({ firstSeen: {}, dwell: {}, validMs: {}, pattern: {}, checked: new Set() });
+  const gazePage = useRef(newGazePage());
+  const gazeFeed = useRef({ lastMs: 0, live: false, validFraction: 0 });
 
   // ── Logging helper ───────────────────────────────────────────────────────
   const logIntervention = useCallback((taskId, layer, action, extra = {}) => {
@@ -186,6 +194,8 @@ export const InterventionProvider = ({ children }) => {
       framing: meta.framing ?? null,
       placement: meta.placement ?? null,
       cognitive_load_normalized: loadRef.current?.normalized ?? null,
+      eye_window_valid: meta.eye_window_valid ?? loadRef.current?.valid ?? null,
+      gaze_dwell_ms: meta.gaze_dwell_ms ?? null,
       aoi_id: `intervention-${layer}-${taskId}`,
     });
     return fresh;
@@ -211,7 +221,7 @@ export const InterventionProvider = ({ children }) => {
 
   // ── Live cognitive load ──────────────────────────────────────────────────
   const [eyeCognitiveLoad, setEyeCognitiveLoad] = useState({
-    live: false, level: 'Low', score: 0, normalized: null, elevated: false, pupilChange: 0, aoiHits: {},
+    live: false, valid: null, level: 'Low', score: null, normalized: null, elevated: false, pupilChange: 0, aoiHits: {},
   });
   const loadRef = useRef(eyeCognitiveLoad);
   loadRef.current = eyeCognitiveLoad;
@@ -257,7 +267,7 @@ export const InterventionProvider = ({ children }) => {
    */
   const fireContingent = useCallback((taskId, reason, details = {}) => {
     const trigger = CONTINGENT_TRIGGERS[taskId]?.[reason];
-    const framing = reason === 'lowLoad' ? NEUTRAL_FRAMING : trigger?.framing(details);
+    const framing = (reason === 'lowLoad' || reason === 'patternUnseen') ? NEUTRAL_FRAMING : trigger?.framing(details);
     if (!framing) return false;
 
     const named = (details.patterns ?? trigger?.patterns ?? TASK_PATTERNS[taskId] ?? [])
@@ -267,6 +277,10 @@ export const InterventionProvider = ({ children }) => {
       pattern_types: named,
       cognitive_load_normalized: loadRef.current.normalized,
       eye_live: loadRef.current.live,
+      eye_window_valid: loadRef.current.valid ?? null,
+      // Human-marker evidence at the moment of every trigger (all arms), for RQ1.
+      gaze_live: gazeFeed.current.live,
+      gaze_dwell_ms: dwellByPattern(named),
     };
 
     if (named.length === 0) {
@@ -291,7 +305,9 @@ export const InterventionProvider = ({ children }) => {
       return false;
     }
     lastContingentAt.current[taskId] = now;
-    return showAdaptivePrompt(taskId, framing, named, { delivery: 'trigger', reason });
+    return showAdaptivePrompt(taskId, framing, named, {
+      delivery: 'trigger', reason, gaze_dwell_ms: base.gaze_dwell_ms, eye_window_valid: base.eye_window_valid,
+    });
   }, [logIntervention]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
@@ -366,7 +382,34 @@ export const InterventionProvider = ({ children }) => {
   /** Updated by AoiTracker with the tagged elements currently on screen. */
   const reportVisibleAois = useCallback((aois) => {
     visibleAois.current = aois;
+    const g = gazePage.current;
+    const now = Date.now();
+    aois.forEach((a) => {
+      if (a.kind !== 'pattern') return;
+      if (g.firstSeen[a.id] === undefined) {
+        g.firstSeen[a.id] = now;
+        g.dwell[a.id] = 0;
+        g.validMs[a.id] = 0;
+      }
+      g.pattern[a.id] = a.pattern_type;
+    });
   }, []);
+
+  /** Total gaze dwell (ms) on this page per pattern type, over its tagged elements. */
+  const dwellByPattern = (patterns) => {
+    const g = gazePage.current;
+    const out = {};
+    patterns.forEach((p) => { out[p] = 0; });
+    Object.entries(g.dwell).forEach(([id, ms]) => {
+      const p = g.pattern[id];
+      if (p in out) out[p] += Math.round(ms);
+    });
+    return out;
+  };
+
+  useEffect(() => {
+    gazePage.current = newGazePage();
+  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Self-check at decision clicks (both aided arms) ──────────────────────
   /**
@@ -447,8 +490,28 @@ export const InterventionProvider = ({ children }) => {
 
   // ── Eye-window ingestion (from EyeTrackingContext) ───────────────────────
   const submitEyeSignal = useCallback((eyeData) => {
-    const { value, referenceMissing } = normaliseLoad(eyeData.score ?? 0);
-    const next = { ...eyeData, live: true, normalized: value };
+    if (eyeData.valid === false || typeof eyeData.score !== 'number') {
+      // Tracking lost: no load estimate. Not "low" (the old behaviour gave such
+      // windows exactly 0.15 and fired low-load prompts on missing data), and
+      // not "high" either, so it neither triggers nor suppresses.
+      const next = { ...eyeData, live: false, valid: false, normalized: null };
+      setEyeCognitiveLoad(next);
+      loadRef.current = next;
+      consecutiveLow.current = 0;
+      logEvent('EYE', 'load_window', 'invalid_window', null, {
+        eye_sequence: eyeData.sequence ?? null,
+        eye_epoch_ms: eyeData.epochMs ?? null,
+        pupil_valid_fraction: eyeData.validFraction ?? null,
+        cognitive_load_raw: null,
+        cognitive_load_normalized: null,
+        consecutive_low_windows: 0,
+        route_task: routeTaskRef.current,
+      });
+      return;
+    }
+
+    const { value, referenceMissing } = normaliseLoad(eyeData.score);
+    const next = { ...eyeData, live: true, valid: true, normalized: value };
     setEyeCognitiveLoad(next);
     loadRef.current = next;
 
@@ -473,6 +536,8 @@ export const InterventionProvider = ({ children }) => {
 
     logEvent('EYE', 'load_window', decision, null, {
       eye_sequence: eyeData.sequence ?? null,
+      eye_epoch_ms: eyeData.epochMs ?? null,
+      pupil_valid_fraction: eyeData.validFraction ?? null,
       cognitive_load_raw: eyeData.score ?? null,
       cognitive_load_normalized: value,
       load_reference_missing: referenceMissing,
@@ -480,6 +545,80 @@ export const InterventionProvider = ({ children }) => {
       route_task: taskId,
     });
   }, [normaliseLoad, fireContingent, logEvent]);
+
+  // ── Raw gaze ingestion (from EyeTrackingContext, every 0.5 s) ────────────
+  /**
+   * samples: [epoch_ms, x, y, gaze_valid, pupil_mm] with x, y as screen
+   * fractions (the same frame as the AOI boxes from collectAois).
+   */
+  const submitGazeSamples = useCallback((samples, meta = {}) => {
+    const feed = gazeFeed.current;
+    feed.live = !meta.stale && samples.length > 0;
+    feed.validFraction = meta.gazeValidFraction ?? 0;
+    const g = gazePage.current;
+    const ids = Object.keys(g.firstSeen);
+
+    samples.forEach(([ms, x, y, valid]) => {
+      if (ms <= feed.lastMs) return;
+      feed.lastMs = ms;
+      if (!valid || x === null || y === null) return;
+      ids.forEach((id) => {
+        if (ms < g.firstSeen[id]) return;
+        g.validMs[id] += GAZE_RULE.sampleMs;
+        const a = visibleAois.current.find((v) => v.id === id);
+        if (!a) return;
+        if (
+          x >= a.x - GAZE_RULE.marginX && x <= a.x + a.width + GAZE_RULE.marginX &&
+          y >= a.y - GAZE_RULE.marginY && y <= a.y + a.height + GAZE_RULE.marginY
+        ) {
+          g.dwell[id] += GAZE_RULE.sampleMs;
+        }
+      });
+    });
+
+    const taskId = routeTaskRef.current;
+    if (!taskId || GAZE_RULE.excludePaths.includes(pathnameRef.current)) return;
+    // Element boxes and gaze share the screen's frame only when the shop fills
+    // the screen; otherwise browser chrome shifts the boxes. Pause the rule and
+    // log it once per page (audit item 17).
+    if (!getScreenGeometry().fullscreen) {
+      if (!g.notFullscreenLogged) {
+        g.notFullscreenLogged = true;
+        logEvent('EYE', 'gaze_check', 'skipped_not_fullscreen', null, { route_task: taskId, geometry: getScreenGeometry() });
+      }
+      return;
+    }
+    const now = Date.now();
+    const due = visibleAois.current.filter((a) =>
+      a.kind === 'pattern' &&
+      TASK_PATTERNS[taskId]?.includes(a.pattern_type) &&
+      !g.checked.has(a.id) &&
+      g.firstSeen[a.id] !== undefined &&
+      now - g.firstSeen[a.id] >= GAZE_RULE.minExposureMs);
+    if (due.length === 0) return;
+
+    const checks = [];
+    due.forEach((a) => {
+      const exposure = now - g.firstSeen[a.id];
+      const validShare = g.validMs[a.id] / exposure;
+      if (validShare < GAZE_RULE.minValidFraction) return; // not enough gaze yet: decide later
+      g.checked.add(a.id);
+      checks.push({ aoi_id: a.id, pattern_type: a.pattern_type, exposure_ms: exposure,
+        valid_share: Math.min(1, Math.round(validShare * 100) / 100), dwell_ms: Math.round(g.dwell[a.id]) });
+    });
+    if (checks.length === 0) return;
+
+    // A pattern counts as seen if any of its elements on this page was looked at.
+    const dwell = dwellByPattern([...new Set(checks.map((c) => c.pattern_type))]);
+    const unseen = Object.keys(dwell).filter((p) => dwell[p] < GAZE_RULE.noticedDwellMs);
+    logEvent('EYE', 'gaze_check', unseen.length > 0 ? 'pattern_unseen' : 'pattern_seen', null, {
+      route_task: taskId,
+      checks,
+      dwell_by_pattern_ms: dwell,
+      unseen_patterns: unseen,
+    });
+    if (unseen.length > 0) fireContingent(taskId, 'patternUnseen', { patterns: unseen });
+  }, [fireContingent, logEvent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Dismiss / engagement ─────────────────────────────────────────────────
   const dismissIntervention = useCallback((key, result) => {
@@ -532,6 +671,7 @@ export const InterventionProvider = ({ children }) => {
     deliverStatic,
     deliverFallback,
     submitEyeSignal,
+    submitGazeSamples,
     reportVisibleAois,
     markProductViewed,
     wasProductViewed,
@@ -562,6 +702,7 @@ export const InterventionProvider = ({ children }) => {
     deliverStatic,
     deliverFallback,
     submitEyeSignal,
+    submitGazeSamples,
     reportVisibleAois,
     markProductViewed,
     wasProductViewed,

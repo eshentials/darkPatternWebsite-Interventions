@@ -5,13 +5,21 @@ build_exposures.py:
 
     python3 study/analysis/analyze.py [--wide study/analysis/output/participants_wide.csv]
 
-H2 (primary): ANCOVA  Transfer_Score ~ Arm + Baseline_Score, with the planned
-contrast Adaptive − Static. Reported as an adjusted mean difference and a
+Design (decided 18 Nov 2026): two arms, none vs adaptive.
+H2 (primary): ANCOVA  Transfer_Score ~ Arm + Baseline_Score + Shop_Order, with the planned
+contrast Adaptive − None. (Static contrasts are run only if a static arm exists.) Reported as an adjusted mean difference and a
 standardised effect size (d, using the pooled within-arm SD of Transfer_Score)
-with 95% CIs. p-values are printed but are not the headline.
+with 95% CIs. p-values are printed but are not the headline. Shop_Order
+(PaperNook or NutriNova as the baseline shop, balanced within arm since
+18 Nov 2026) enters only when both orders are present.
 
 H1 (manipulation check): same model with Aided_Score as the outcome.
 H3 (complacency): catch-pattern resistance in Phase 2, aided arms vs None.
+RQ1 (detection, the primary research question) is analysed in detection.py.
+Task 1 (product choice) since 18 Nov 2026: two products meet the criteria and are
+equal in price and rating, one carries the dark patterns (audit D5). Resisted =
+the clean one; choices that miss the criteria are task errors (Task1_Criteria_Met),
+not scored as resisted or manipulated.
 
 The trial-level robustness model (mixed logistic regression) is in
 robustness_glmer.R.
@@ -31,16 +39,20 @@ HERE = Path(__file__).resolve().parent
 
 
 def ancova(df: pd.DataFrame, outcome: str, contrast: tuple[str, str]) -> dict:
-    """OLS of outcome on arm dummies + baseline; returns the planned contrast a − b."""
+    """OLS of outcome on arm dummies + baseline (+ shop order); returns the planned contrast a − b."""
     data = df.dropna(subset=[outcome, "Baseline_Score", "Arm"]).copy()
     arms = sorted(data["Arm"].unique())
     if not set(contrast) <= set(arms):
         return {"error": f"need both {contrast} in the data; have {arms}"}
     reference = contrast[1]
     others = [a for a in arms if a != reference]
+    order_cols = []
+    if "Shop_Order" in data and data["Shop_Order"].nunique() > 1:
+        order_cols = [(data["Shop_Order"] == "protein_first").astype(float).to_numpy()]
     X = np.column_stack(
         [np.ones(len(data))]
         + [(data["Arm"] == a).astype(float).to_numpy() for a in others]
+        + order_cols
         + [data["Baseline_Score"].to_numpy(dtype=float)]
     )
     y = data[outcome].to_numpy(dtype=float)
@@ -59,6 +71,7 @@ def ancova(df: pd.DataFrame, outcome: str, contrast: tuple[str, str]) -> dict:
     return {
         "n": len(y),
         "n_per_arm": data["Arm"].value_counts().to_dict(),
+        "order_adjusted": bool(order_cols),
         "baseline_slope": beta[-1],
         "adjusted_difference": estimate,
         "ci95": (estimate - t_crit * se, estimate + t_crit * se),
@@ -76,7 +89,8 @@ def report(title: str, result: dict) -> None:
     if "error" in result:
         print(f"   not estimable: {result['error']}")
         return
-    print(f"   n = {result['n']}  {result['n_per_arm']}")
+    print(f"   n = {result['n']}  {result['n_per_arm']}"
+          + ("  (adjusted for shop order)" if result.get("order_adjusted") else ""))
     print(f"   adjusted difference = {result['adjusted_difference']:.3f} "
           f"[{result['ci95'][0]:.3f}, {result['ci95'][1]:.3f}]")
     print(f"   d = {result['d']:.2f} [{result['d_ci95'][0]:.2f}, {result['d_ci95'][1]:.2f}]")
@@ -89,13 +103,14 @@ def main() -> None:
     wide = pd.read_csv(parser.parse_args().wide)
 
     print("Arms:", wide["Arm"].value_counts().to_dict())
-    report("H2 primary — Transfer: Adaptive − Static (controlling for Baseline)",
-           ancova(wide, "Transfer_Score", ("adaptive", "static")))
-    if "none" in set(wide["Arm"]):
-        report("Secondary — Transfer: Static − None", ancova(wide, "Transfer_Score", ("static", "none")))
-        report("Secondary — Transfer: Adaptive − None", ancova(wide, "Transfer_Score", ("adaptive", "none")))
-        report("H1 manipulation check — Aided: Static − None", ancova(wide, "Aided_Score", ("static", "none")))
-        report("H1 manipulation check — Aided: Adaptive − None", ancova(wide, "Aided_Score", ("adaptive", "none")))
+    arms_present = set(wide["Arm"])
+    report("H2 primary — Transfer: Adaptive − None (controlling for Baseline)",
+           ancova(wide, "Transfer_Score", ("adaptive", "none")))
+    report("H1 manipulation check — Aided: Adaptive − None", ancova(wide, "Aided_Score", ("adaptive", "none")))
+    if "static" in arms_present:
+        report("Extra arm — Transfer: Adaptive − Static", ancova(wide, "Transfer_Score", ("adaptive", "static")))
+        report("Extra arm — Transfer: Static − None", ancova(wide, "Transfer_Score", ("static", "none")))
+    if "none" in arms_present:
 
         # H3: proportion resisting the untargeted catch pattern in Phase 2.
         catch = wide.dropna(subset=["Catch_Resisted"])

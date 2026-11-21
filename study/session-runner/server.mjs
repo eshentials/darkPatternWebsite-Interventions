@@ -24,7 +24,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -36,21 +36,71 @@ const EYE_DIR = path.join(REPO_DIR, 'eyetracker');
 const EYE_SCRIPT = path.join(EYE_DIR, 'eyetracker.py');
 const EYE_DATA_FILE = path.join(EYE_DIR, 'eye_data.json');
 const EYE_LOCK = path.join(EYE_DIR, 'session.lock');
+const EYE_BASELINE_FILE = path.join(EYE_DIR, 'eye_baseline.json');
+const EYE_LIVE_FILE = path.join(EYE_DIR, 'eye_live.json');
+const PARENT_DIR = path.resolve(REPO_DIR, '..');
+const SITE_REPOS = {
+  bag: path.join(PARENT_DIR, 'c2-darkpatterns'),
+  techbuy: REPO_DIR,
+  protein: path.join(PARENT_DIR, 'c3-nodarkpatterns'),
+};
+
+// Data-quality thresholds (audit B1, D9). Tracking is checked over the last
+// 30 s of 1-s eye windows before the rest period may start.
+export const QUALITY = {
+  windowSeconds: 30,
+  minWindows: 20,
+  minPupilValid: 0.8,
+  // Gazepoint Control's calibration summary: average error in pixels. About
+  // 1° of visual angle is ~40 px on a 24-inch 1920×1080 screen at 60 cm.
+  maxCalibrationErrorPx: 50,
+  minCalibrationPoints: 9,
+};
 const PORT = Number.parseInt(process.env.RUNNER_PORT ?? '5180', 10);
+const RUNNER_STARTED_AT = new Date().toISOString();
 const PYTHON = process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
 
-/** Phase → site. Ports are fixed in each site's vite.config.js. */
-export const PHASES = [
-  { phase: 1, site: 'bag', label: 'Phase 1 · Baseline · PaperNook (bags)', url: 'http://localhost:5181/' },
-  { phase: 2, site: 'techbuy', label: 'Phase 2 · Aided · TechBuy (laptops)', url: 'http://localhost:5182/' },
-  { phase: 3, site: 'protein', label: 'Phase 3 · Transfer · NutriNova (protein)', url: 'http://localhost:5183/' },
-];
+/** Sites. Ports are fixed in each site's vite.config.js. */
+const SITES = {
+  bag: { site: 'bag', name: 'PaperNook (bags)', url: 'http://localhost:5181/' },
+  techbuy: { site: 'techbuy', name: 'TechBuy (laptops)', url: 'http://localhost:5182/' },
+  protein: { site: 'protein', name: 'NutriNova (protein)', url: 'http://localhost:5183/' },
+};
+const ROLES = { 1: 'Baseline', 2: 'Aided', 3: 'Transfer' };
+
+/**
+ * Phase → site for one participant (audit D2). TechBuy, which carries the
+ * messages, is always Phase 2. PaperNook and NutriNova swap between Phase 1
+ * (baseline) and Phase 3 (transfer) according to shop_order in the allocation
+ * list, balanced within each arm.
+ */
+export const phasesFor = (shopOrder = 'bag_first') => {
+  const [first, last] = shopOrder === 'protein_first' ? ['protein', 'bag'] : ['bag', 'protein'];
+  return [first, 'techbuy', last].map((key, i) => {
+    const phase = i + 1;
+    return { phase, ...SITES[key], label: `Phase ${phase} · ${ROLES[phase]} · ${SITES[key].name}` };
+  });
+};
+export const PHASES = phasesFor('bag_first');
 
 // Phase 0 timing (seconds). The eye tracker's own baseline is the first part of
 // the rest period; the remainder gives the "rest" reference windows.
 // Counting backwards in steps of 17 is the high-load condition of Krejtz et al.
 // (2018), which separated pupil response from a neutral baseline reliably.
-export const PHASE0 = { restSeconds: 60, eyeBaselineSeconds: 30, arithmeticSeconds: 60, arithmeticStep: 17 };
+// The arithmetic is done SILENTLY with the eyes on a fixation cross (typing made
+// participants look at the keyboard, so the GP3 lost the eyes); the participant
+// says only the last number reached, which the experimenter types in.
+export const PHASE0 = {
+  restSeconds: 60,
+  eyeBaselineSeconds: 30,
+  arithmeticInstructionSeconds: 10,
+  arithmeticSeconds: 60,
+  arithmeticStep: 17,
+  arithmeticMethod: 'silent_fixation_report_last',
+  // A rest on the same screen before each shop: a fresh pupil baseline per
+  // phase, against drift and fatigue over the ~1 h session (audit D8).
+  preShopRestSeconds: 30,
+};
 
 const safeId = (value) => String(value ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '');
 
@@ -82,6 +132,29 @@ const appendSessionLog = async (pid, entry) => {
 };
 
 const current = { participantId: null, phase: 0 };
+
+/** Adds a flag (e.g. eye tracker skipped) to session.json; flagged sessions are reviewed before analysis. */
+const addSessionFlag = async (pid, flag, data = {}) => {
+  const file = path.join(sessionDir(pid), 'session.json');
+  const session = JSON.parse(await fsp.readFile(file, 'utf8'));
+  session.flags = [...(session.flags ?? []), { flag, at: new Date().toISOString(), ...data }];
+  await fsp.writeFile(file, JSON.stringify(session, null, 2));
+  await appendSessionLog(pid, { source: 'runner', event_type: 'session_flag', data: { flag, ...data } });
+};
+
+// ── Code version of each site (audit B7) ─────────────────────────────────────
+// Data files that change during a session are not counted as code changes.
+const DATA_PATH = /(^|\/)(database\/|study\/sessions\/|eyetracker\/(raw\/|eye_data\.json|eye_live\.json|eye_baseline\.json|aoi_definitions\.json|eyetracker\.log|session\.lock)|dist\/)/;
+const codeVersions = () => Object.fromEntries(Object.entries(SITE_REPOS).map(([site, dir]) => {
+  try {
+    const commit = execFileSync('git', ['-C', dir, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+    const changed = execFileSync('git', ['-C', dir, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' })
+      .split(/\r?\n/).filter(Boolean).map((l) => l.slice(3)).filter((f) => !DATA_PATH.test(f));
+    return [site, { commit, uncommitted_code_files: changed }];
+  } catch (err) {
+    return [site, { commit: null, error: err.message.split('\n')[0] }];
+  }
+}));
 
 // ── Recording devices ────────────────────────────────────────────────────────
 // The recorder runs for the whole session, receives every phase marker, and
@@ -119,7 +192,7 @@ const startDevice = (kind, pid) => {
   if (dev.process) return { started: false, reason: 'already running' };
   if (!fs.existsSync(def.script)) return { started: false, reason: `missing ${def.script}` };
 
-  dev.status = { running: true, ready: false, baseline_complete: false, last_error: null, last: null };
+  dev.status = { running: true, ready: false, baseline_complete: false, last_error: null, last: null, calibration: null };
   dev.process = spawn(PYTHON, [def.script, ...def.args(pid)], { cwd: REPO_DIR, stdio: ['pipe', 'pipe', 'pipe'] });
   if (def.lock) fs.writeFileSync(def.lock, JSON.stringify({ pid: dev.process.pid, participant: pid, started: Date.now() }));
 
@@ -141,6 +214,16 @@ const startDevice = (kind, pid) => {
       if (status.type === 'disconnected') dev.status.ready = false;
       if (def.failOn[status.type]) dev.status.last_error = def.failOn[status.type];
       if (status.type === 'marker') dev.pendingMarkers.get(status.data?.label)?.(status.data?.epoch_ms);
+      if (status.type === 'calibration') {
+        dev.status.calibration = status.data ?? null;
+        fsp.writeFile(path.join(sessionDir(pid), 'calibration.json'), JSON.stringify({
+          received_at: new Date().toISOString(), thresholds: QUALITY, ...status.data,
+        }, null, 2)).catch(() => {});
+      }
+      if (status.type === 'luminance') {
+        dev.status.luminance = status.data ?? null;
+        if (!status.data?.ok) addSessionFlag(pid, 'no_luminance', { error: status.data?.error ?? null }).catch(() => {});
+      }
       appendSessionLog(pid, { source: 'eyetracker', event_type: `${kind}_${status.type}`, data: status.data ?? null }).catch(() => {});
     });
   });
@@ -220,7 +303,8 @@ const computeLoadReference = ({ restStart, restEnd, arithStart, arithEnd }) => {
   const windows = readEyeEntries().filter((e) => !e.eye_data?.is_baseline && typeof e.epoch_ms === 'number');
   const inRange = (from, to) => windows
     .filter((e) => e.epoch_ms > from && e.epoch_ms <= to)
-    .map((e) => e.eye_data.cognitive_load_score);
+    .map((e) => e.eye_data.cognitive_load_score)
+    .filter((v) => typeof v === 'number'); // invalid windows (tracking lost) have no score
   const restScores = inRange(restStart + PHASE0.eyeBaselineSeconds * 1000, restEnd);
   const arithScores = inRange(arithStart, arithEnd);
   const restMean = mean(restScores);
@@ -254,8 +338,9 @@ const STATIC_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': '
 
 const routes = {
   'GET /api/config': async () => ({
-    phases: PHASES,
+    phases: current.phases ?? PHASES,
     phase0: PHASE0,
+    quality: QUALITY,
     current,
     devices: Object.fromEntries(Object.entries(DEVICES).map(([kind, def]) => [kind, def.label])),
   }),
@@ -273,11 +358,13 @@ const routes = {
       const res = await fetch('http://localhost:5182/api/create-user', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // Age, gender and role stay in this session's folder only (session.json);
+        // the shared login database gets placeholders (audit B11).
         body: JSON.stringify({
           Password: password,
-          Age: String(age),
-          Gender: gender,
-          Role: role,
+          Age: '0',
+          Gender: 'not stored',
+          Role: 'participant',
           'Pupil Baseline': '0',
           participantId: current.participantId,
         }),
@@ -312,18 +399,34 @@ const routes = {
     const now = Date.now();
     current.participantId = pid;
     current.phase = 0;
+    const shopOrder = allocation.shop_order || 'bag_first';
+    current.phases = phasesFor(shopOrder);
     const session = {
       participant_id: pid,
       allocation_list: allocation.list,
+      shop_order: shopOrder,
+      phase_sites: Object.fromEntries(current.phases.map((p) => [p.phase, p.site])),
       started_at: new Date(now).toISOString(),
       server_epoch_ms: now,
       browser_epoch_ms: browserEpochMs ?? null,
       browser_minus_server_ms: browserEpochMs ? browserEpochMs - now : null,
       platform: process.platform,
+      runner_started_at: RUNNER_STARTED_AT,
+      code_versions: codeVersions(),
+      flags: [],
     };
     await fsp.writeFile(path.join(dir, 'session.json'), JSON.stringify(session, null, 2));
     await appendSessionLog(pid, { source: 'runner', event_type: 'session_start', data: session });
-    return { participantId: pid, showTrustItems: allocation.arm !== 'none' };
+    const uncommitted = Object.entries(session.code_versions)
+      .filter(([, v]) => v.uncommitted_code_files?.length)
+      .map(([site, v]) => `${site}: ${v.uncommitted_code_files.length} uncommitted code file(s)`);
+    return {
+      participantId: pid,
+      phases: current.phases,
+      showTrustItems: allocation.arm !== 'none',
+      codeVersions: session.code_versions,
+      codeWarning: uncommitted.length ? `Code is not frozen — ${uncommitted.join('; ')}` : null,
+    };
   },
 
   'POST /api/session/event': async ({ eventType, phase, data, browserEpochMs }) => {
@@ -350,18 +453,66 @@ const routes = {
   },
 
   'GET /api/device/status': async () => {
-    const entries = readEyeEntries();
+    const entries = readEyeEntries().filter((e) => !e.eye_data?.is_baseline);
     const latest = entries[entries.length - 1] ?? null;
+    const since = Date.now() - QUALITY.windowSeconds * 1000;
+    const recent = entries.filter((e) => typeof e.epoch_ms === 'number' && e.epoch_ms >= since);
+    const avg = (key) => (recent.length
+      ? recent.reduce((s, e) => s + (e.eye_data?.[key] ?? 0), 0) / recent.length : null);
+    const pupil = avg('pupil_valid_fraction');
+    const cal = devices.eye.status.calibration;
     return {
-      eye: { ...devices.eye.status, latest_epoch_ms: latest?.epoch_ms ?? null, windows: entries.length },
+      eye: {
+        ...devices.eye.status,
+        latest_epoch_ms: latest?.epoch_ms ?? null,
+        windows: entries.length,
+        quality: {
+          windows: recent.length,
+          pupil_valid: pupil,
+          gaze_valid: avg('gaze_valid_fraction'),
+          ok: recent.length >= QUALITY.minWindows && pupil !== null && pupil >= QUALITY.minPupilValid,
+        },
+        calibration_ok: cal
+          ? (cal.average_error_px ?? Infinity) <= QUALITY.maxCalibrationErrorPx
+            && (cal.valid_points ?? 0) >= QUALITY.minCalibrationPoints
+          : null,
+      },
     };
+  },
+
+  // Sites must be served from a build (vite preview), not the hot-reloading dev
+  // server: a code change during a session silently changed open pages (audit B7).
+  'GET /api/sites': async () => Promise.all(PHASES.map(async (p) => {
+    try {
+      const res = await fetch(p.url, { cache: 'no-store' });
+      if (!res.ok) return { ...p, up: false };
+      // The dev server serves its HMR client as JavaScript; a preview server
+      // answers the same path with the app's index.html.
+      const dev = await fetch(`${p.url}@vite/client`, { cache: 'no-store' })
+        .then((r) => r.ok && /javascript/.test(r.headers.get('content-type') ?? ''))
+        .catch(() => false);
+      return { ...p, up: true, mode: dev ? 'dev' : 'built' };
+    } catch {
+      return { ...p, up: false };
+    }
+  })),
+
+  'POST /api/session/flag': async ({ flag, reason }) => {
+    if (!current.participantId) return { status: 400, body: { error: 'No active session' } };
+    if (!flag || !String(reason ?? '').trim()) return { status: 400, body: { error: 'flag and reason are required' } };
+    await addSessionFlag(current.participantId, String(flag), { reason: String(reason).trim() });
+    return { ok: true };
   },
 
   'POST /api/device/stop': async ({ kind }) => ({ stopped: DEVICES[kind] ? stopDevice(kind) : false }),
 
+  // Skipping the eye tracker needs a written reason; the session is then
+  // flagged "no gaze" and is not used for any gaze or pupil analysis (audit B6).
   'POST /api/device/skipped': async ({ kind, reason }) => {
     if (!current.participantId) return { status: 400, body: { error: 'No active session' } };
+    if (String(reason ?? '').trim().length < 5) return { status: 400, body: { error: 'Write the reason for skipping' } };
     await appendSessionLog(current.participantId, { source: 'runner', event_type: `${kind}_skipped`, data: { reason } });
+    await addSessionFlag(current.participantId, `${kind}_skipped`, { reason: String(reason).trim(), data_status: 'no_gaze' });
     return { ok: true };
   },
 
@@ -374,6 +525,16 @@ const routes = {
     );
     await appendSessionLog(current.participantId, { source: 'runner', event_type: 'load_reference', data: reference });
     return reference;
+  },
+
+  // Pre-questionnaire (Phase 0, before the rest period): vision correction,
+  // handedness, shopping habits, prior purchases per product type (audit D12).
+  'POST /api/pre-questionnaire': async (answers) => {
+    if (!current.participantId) return { status: 400, body: { error: 'No active session' } };
+    const file = path.join(sessionDir(current.participantId), 'pre_questionnaire.json');
+    await fsp.writeFile(file, JSON.stringify({ submitted_at: new Date().toISOString(), ...answers }, null, 2));
+    await appendSessionLog(current.participantId, { source: 'runner', event_type: 'pre_questionnaire_submitted' });
+    return { ok: true };
   },
 
   'POST /api/questionnaire': async (answers) => {
@@ -402,9 +563,14 @@ const routes = {
     const markers = await markAll('session_end');
     await appendSessionLog(current.participantId, { source: 'runner', event_type: 'session_end', device_markers: markers });
     stopAllDevices();
+    // Nothing from this participant may carry over to the next one (audit B5).
+    setTimeout(() => {
+      [EYE_BASELINE_FILE, EYE_LIVE_FILE].forEach((f) => { try { fs.unlinkSync(f); } catch { /* not there */ } });
+    }, 2500);
     const pid = current.participantId;
     current.participantId = null;
     current.phase = 0;
+    current.phases = null;
     return { ok: true, participantId: pid };
   },
 };

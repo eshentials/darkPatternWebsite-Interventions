@@ -30,6 +30,8 @@ const EYE_DIR = path.resolve(process.cwd(), 'eyetracker');
 const EYE_SCRIPT = path.join(EYE_DIR, 'eyetracker.py');
 const EYE_DATA_FILE = path.join(EYE_DIR, 'eye_data.json');
 const EYE_BASELINE_FILE = path.join(EYE_DIR, 'eye_baseline.json');
+// Rewritten by eyetracker.py every 0.25 s: last 2 s of gaze samples + latest window.
+const EYE_LIVE_FILE = path.join(EYE_DIR, 'eye_live.json');
 // Written by the session runner when it owns the eye-tracker process for the
 // whole session. While it exists (and its pid is alive) this server must not
 // spawn a second eyetracker.py.
@@ -409,10 +411,22 @@ const getDatabaseRowByKey = async (key) => {
 // syncUsersToDatabase is kept as a no-op so any existing /api/sync-users calls don't crash.
 const syncUsersToDatabase = async () => ({ appended: 0 });
 
+// One file per participant (database/participants/<pid>.jsonl) for events from
+// a study session (opened by the runner with ?pid=); everything else goes to
+// database/dev_event_logs.jsonl. The old shared event_logs.jsonl mixed sessions
+// with development data (audit B8) and is no longer written.
+const PARTICIPANT_LOG_DIR = path.join(DB_DIR, 'participants');
+const DEV_EVENT_LOG_PATH = path.join(DB_DIR, 'dev_event_logs.jsonl');
+const eventLogPathFor = (logEntry) => {
+  const pid = String(logEntry?.study_participant_id ?? '').replace(/[^A-Za-z0-9_-]/g, '');
+  return pid ? path.join(PARTICIPANT_LOG_DIR, `${pid}.jsonl`) : DEV_EVENT_LOG_PATH;
+};
+
 const appendEventLog = async (logEntry) => {
   return runExclusive(async () => {
-    await ensureFileWithHeader(EVENT_LOG_PATH, '');
-    await fs.appendFile(EVENT_LOG_PATH, `${JSON.stringify(logEntry)}\n`, 'utf8');
+    const target = eventLogPathFor(logEntry);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.appendFile(target, `${JSON.stringify(logEntry)}\n`, 'utf8');
   });
 };
 
@@ -706,7 +720,10 @@ const updateEyeDatabaseRow = async (key, eyeData) => {
     const baseline = entries.find((e) => e.eye_data?.is_baseline);
     const readings = entries.filter((e) => !e.eye_data?.is_baseline);
 
-    const loadScores = readings.map((e) => e.eye_data?.cognitive_load_score ?? 0);
+    // Invalid windows (tracking lost) carry no score and are left out.
+    const loadScores = readings
+      .map((e) => e.eye_data?.cognitive_load_score)
+      .filter((v) => typeof v === 'number');
     const loadWindows = readings.filter(
       (e) => e.eye_data?.cognitive_load_level === 'Moderate' || e.eye_data?.cognitive_load_level === 'High'
     );
@@ -888,6 +905,7 @@ const createApiHandler = () => async (req, res, next) => {
     '/api/eye/stop',
     '/api/eye/reset-baseline',
     '/api/eye/update-aoi',
+    '/api/eye/live',
   ]);
 
   if (!isPost || !supportedRoutes.has(req.url)) {
@@ -1146,6 +1164,19 @@ const createApiHandler = () => async (req, res, next) => {
         await fs.unlink(EYE_BASELINE_FILE);
       } catch {}
       sendJson(res, 200, { success: true, message: 'Eye baseline reset' });
+      return;
+    }
+
+    if (req.url === '/api/eye/live') {
+      let live = null;
+      try {
+        live = JSON.parse(fsSync.readFileSync(EYE_LIVE_FILE, 'utf8'));
+      } catch {
+        live = null; // not written yet, or caught mid-rename
+      }
+      // A file older than 2 s means the tracker stopped writing.
+      const fresh = live && typeof live.epoch_ms === 'number' && Date.now() - live.epoch_ms < 2000;
+      sendJson(res, 200, { success: true, fresh: Boolean(fresh), live: fresh ? live : null });
       return;
     }
 

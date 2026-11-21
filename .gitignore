@@ -31,3 +31,16 @@ study/.logs/
 eyetracker/raw/
 eyetracker/session.lock
 __pycache__/
+eyetracker/eye_live.json
+eyetracker/*.tmp
+
+# Study data never goes into git (audit B18)
+database/event_logs.jsonl
+database/dev_event_logs.jsonl
+database/participants/
+dist/
+eyetracker/eye_data.json
+eyetracker/eye_baseline.json
+eyetracker/aoi_definitions.json
+eyetracker/eyetracker.log
+database/User.json

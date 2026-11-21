@@ -199,6 +199,7 @@ export const setStudyFlag = (name, value = true) => {
   } catch {
     // Storage unavailable — the event log still has the underlying events.
   }
+  try { window.dispatchEvent(new Event('study-flags-changed')); } catch { /* no window */ }
 };
 
 export const getStudyFlag = (name) => {

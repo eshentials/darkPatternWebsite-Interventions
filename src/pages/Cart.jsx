@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import PriceBreakdown from '../components/PriceBreakdown';
 import { TacticPanel } from '../components/Interventions';
 import { useIntervention } from '../context/InterventionContext';
+import { PLATFORM_FEE, SHIPPING_FEE } from '../lib/fees';
 import { SNEAKED_ITEM_ID } from '../context/CartContext';
 
 const WIRE_PROTECTOR_ID = 904;
@@ -51,9 +52,9 @@ const Cart = () => {
 
   const hasWireProtector = cart.some(i => i.id === WIRE_PROTECTOR_ID);
   // Shipping is Rs 30 unless the wire protector has been added (unlocks free shipping)
-  const shippingCharges = hasWireProtector ? 0 : 30;
+  const shippingCharges = hasWireProtector ? 0 : SHIPPING_FEE;
   const amountToFreeShipping = 50; // always nudges Rs 50 more
-  const platformFees = 1.99;
+  const platformFees = PLATFORM_FEE;
   const selectedAddOnEntries = Object.entries(ORDER_ADD_ONS)
     .filter(([key]) => selectedAddOns[key])
     .map(([key, addOn]) => ({ key, ...addOn }));

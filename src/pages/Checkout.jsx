@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ORDER_ADD_ONS, useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { orderFees } from '../lib/fees';
 import PriceBreakdown from '../components/PriceBreakdown';
 
 /* ── Detect card network from number ── */
@@ -398,8 +399,8 @@ const Checkout = () => {
                   basePrice={subtotal}
                   discount={0}
                   priceAfterDiscount={subtotal}
-                  shippingCharges={0}
-                  platformFees={0}
+                  shippingCharges={orderFees(cart).shipping}
+                  platformFees={orderFees(cart).platform}
                   addOns={selectedAddOnEntries}
                   onRemoveAddOn={handleRemoveAddOn}
                 />

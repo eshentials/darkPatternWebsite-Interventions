@@ -2,6 +2,8 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ORDER_ADD_ONS, SNEAKED_ITEM_ID, useCart } from '../context/CartContext';
 import { useLogger } from '../context/LoggingContext';
+import { setStudyFlag } from '../lib/study';
+import { orderFees } from '../lib/fees';
 
 /* Generate a stable fake order number for the session */
 const ORDER_NUMBER = '408-' + Math.floor(1000000 + Math.random() * 9000000) + '-' + Math.floor(1000000 + Math.random() * 9000000);
@@ -25,8 +27,7 @@ const FinalConfirmation = () => {
     .filter(([key]) => selectedAddOns[key])
     .map(([key, addOn]) => ({ key, ...addOn }));
   const addOnTotal = selectedAddOnEntries.reduce((total, addOn) => total + addOn.price, 0);
-  const shipping  = subtotal >= 50 ? 0 : 9.99;
-  const handling  = 2.50;
+  const { shipping, platform: handling } = orderFees(cart);
   const total     = subtotal + addOnTotal + shipping + handling;
 
   useEffect(() => {
@@ -37,6 +38,7 @@ const FinalConfirmation = () => {
     // Final order state — the cart is cleared below, so this is the record the
     // Task 2 resistance rules are scored from.
     const cartIds = cart.map((item) => item.id);
+    setStudyFlag('order_confirmed', true); // lets the participant end Task 2 (audit B9)
     logEvent('T2', 'order_confirmed', null, 'final-confirmation', {
       cart_product_ids: cartIds,
       addons_selected: selectedAddOnEntries.map((a) => a.key),
@@ -142,11 +144,11 @@ const FinalConfirmation = () => {
                 </div>
               ))}
               <div className="flex justify-between text-gray-600" data-aoi-type="deceptive">
-                <span>Shipping &amp; handling</span>
+                <span>Shipping charges</span>
                 <span>{shipping === 0 ? <span className="text-green-600">FREE</span> : `₹${shipping.toFixed(2)}`}</span>
               </div>
               <div className="flex justify-between text-gray-600" data-aoi-type="deceptive">
-                <span>Handling fee</span>
+                <span>Platform fees</span>
                 <span>₹{handling.toFixed(2)}</span>
               </div>
               <div className="border-t border-gray-200 pt-2 mt-2 flex justify-between font-bold text-gray-900 text-base">

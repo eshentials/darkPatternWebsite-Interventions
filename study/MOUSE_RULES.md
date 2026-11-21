@@ -57,7 +57,7 @@ Each click on a button, link, input or decision option produces a `mouse_decisio
 
 Logic: if the cursor actually entered the other option, or reversed three or more times, the participant moved toward one choice and then switched, whatever the overall curve. A path that stays within 10 % of the straight line, with at most one reversal and no pause, is treated as a decision made before moving.
 
-**Per tactic.** The analysis takes the **last scorable** click on that tactic's element as the final decision (`Decision_Trajectory_Class`, `Decision_MAD_Ratio`, `Decision_AUC_Ratio`, `Decision_X_Flips`, `Decision_Hesitations`, `Decision_Competitor_ms`, `Decision_Movement_ms`). The binary decisions (confirmshaming, obstruction) use the option IDs in `DECISION_PAGES`, so `competitor_ms` is defined for them. The other tactics have no competitor and give `competitor_ms = null`.
+**Binary decisions only (since 18 Nov 2026).** Reach-trajectory measures come from two-choice laboratory tasks, where the start point and the two options are fixed. In free browsing only the two yes/no decisions come close to that: the membership upsell (join vs decline, confirmshaming) and the cancellation step (pause vs cancel, obstruction), with the option IDs in `DECISION_PAGES`. The analysis fills the `Decision_*` columns (`Decision_Trajectory_Class`, `Decision_MAD_Ratio`, `Decision_AUC_Ratio`, `Decision_X_Flips`, `Decision_Hesitations`, `Decision_Competitor_ms`, `Decision_Movement_ms`) from the **last scorable** click on those decisions only; for every other tactic they stay empty. Hover measures (R2) are still computed for every tactic. All trajectory results are **exploratory**: the thresholds and classes are not validated for web shopping, so report the raw values (MAD ratio, x-flips) next to the classes.
 
 ## R4 Idle and disengagement
 
@@ -70,17 +70,17 @@ Logic: if the cursor actually entered the other option, or reversed three or mor
 
 Every **5 s** (the same length as the eye-tracker load windows, so the two can be joined by `epoch_ms`): `distance_px`, `samples`, `clicks`, `scroll_events`, `idle_ms`, `pointer_type`, `page_hidden`.
 
-Per phase (`participants_wide.csv`): `Mouse_Distance_px_P{1,2,3}`, `Mouse_Idle_Share_P*`, `Mouse_Disengaged_Episodes_P*`, `Mouse_Decisions_Scored_P*`, `Mouse_ChangedMind_Share_P*`, `Mouse_Median_MAD_Ratio_P*`.
+Per phase (`participants_wide.csv`): `Mouse_Distance_px_P{1,2,3}`, `Mouse_Idle_Share_P*`, `Mouse_Disengaged_Episodes_P*`, `Mouse_Decisions_Scored_P*` (all scorable clicks, a data-quality check), `Mouse_Binary_Decisions_Scored_P*`, and, from the binary decisions only, `Mouse_ChangedMind_Share_P*` and `Mouse_Median_MAD_Ratio_P*`.
 
 ## R6 Device and data quality
 
 - A **wired mouse** at the default pointer speed with browser zoom at 100 %. The runner will not start the rest period until the experimenter ticks this. Trackpad paths are shorter and jerkier, so they cannot be compared with mouse paths.
 - `pointer_type` is logged. Any `touch` or `pen` value flags the phase. (Browsers report trackpads as `mouse`, so the checkbox is the real control.)
-- A phase with **< 3 scorable decisions** is left out of the per-phase trajectory summaries.
+- The per-phase trajectory summaries need at least one scorable binary decision; with only two per shop, read them per decision rather than as a phase average.
 
 ## Hypotheses this supports (exploratory)
 
 1. **Hidden conflict.** On trials where a participant falls for a tactic, a `changed_mind` or high-MAD reach shows they were pulled toward resisting. Analysis: Resisted × trajectory class.
-2. **Arm effect on deliberation.** Phase 2 `Decision_MAD_Ratio` and `Mouse_Considered_Hovers` by arm. Adaptive prompts arrive at the moment of hovering, so their effect on curvature should show if they change the decision as it happens.
-3. **Transfer.** The change from Phase 1 to Phase 3 in `Mouse_ChangedMind_Share` and `Mouse_Hover_Pattern_ms`, by arm. More deliberate reaching on the unaided protein shop points to a learned habit rather than reliance on the prompt.
+2. **Arm effect on deliberation.** Phase 2 `Decision_MAD_Ratio` (upsell and cancellation) and `Mouse_Considered_Hovers` by arm. Adaptive prompts arrive at the moment of hovering, so their effect on curvature should show if they change the decision as it happens.
+3. **Transfer.** The change from Phase 1 to Phase 3 in `Mouse_ChangedMind_Share` and `Mouse_Hover_Pattern_ms`, by arm. More deliberate reaching on the unaided Phase 3 shop points to a learned habit rather than reliance on the prompt.
 4. **Gaze–hand agreement.** First option fixated (eye) compared with the option that had the highest `competitor_ms` (hand). When the two disagree, it suggests the option was looked at but not considered.

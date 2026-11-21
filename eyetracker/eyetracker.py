@@ -54,9 +54,25 @@ except ImportError:
 GAZEPOINT_HOST = os.environ.get("GAZEPOINT_HOST", "127.0.0.1")
 GAZEPOINT_PORT = int(os.environ.get("GAZEPOINT_PORT", "4242"))
 BASELINE_DURATION = 30.0   # seconds — pupil baseline collection
-WINDOW_DURATION = 5.0      # seconds — sliding window for cognitive load
+WINDOW_DURATION = 5.0      # seconds — length of each cognitive-load window
+WINDOW_STEP = 1.0          # seconds — a new (overlapping) window every second, so the
+                           # load signal updates every 1 s instead of every 5 s
+SAMPLE_RATE_HZ = 60.0      # standard GP3
+MIN_VALID_FRACTION = 0.5   # a window with fewer valid pupil samples than this is
+                           # "invalid": it gets no load score (never "low")
+LIVE_INTERVAL = 0.25       # seconds between writes of eye_live.json (raw gaze for the shop)
+LIVE_HISTORY = 2.0         # seconds of samples kept in eye_live.json
 SACCADE_MIN_JUMP = 0.01    # fixation-point jump (fraction of screen) counted as a saccade
 RECV_BUFFER_SIZE = 4096
+
+# Screen luminance (audit D7): pupil size reacts far more to light than to load,
+# so the screen is sampled and its luminance logged next to the pupil. Needs
+# Pillow (ImageGrab, Windows/macOS). Analysis regresses pupil on luminance per
+# participant (build_exposures.py).
+LUMINANCE_INTERVAL = 0.25  # seconds between screen samples
+LUMINANCE_THUMB = (96, 54) # whole-screen luminance from a small thumbnail
+FOVEA_HALF_WIDTH = 0.04    # half-width of the gaze patch, fraction of screen width
+                           # (~2° of visual angle on a 24-inch screen at 60 cm)
 
 # Cognitive load weights
 WEIGHT_PUPIL = 0.60    # pupil dilation change from baseline
@@ -73,6 +89,64 @@ def emit_status(status_type, data=None):
     print(line, flush=True)
 
 
+def srgb_to_luminance(rgb):
+    """Mean relative luminance (0–1, CIE Y) of an RGB uint8 array (…, 3)."""
+    c = rgb.astype(np.float32) / 255.0
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    return float((lin @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)).mean())
+
+
+class LuminanceSampler(threading.Thread):
+    """Samples the screen every LUMINANCE_INTERVAL s and writes
+    raw/<pid>_<t>_luminance.csv: epoch_ms, screen_lum, fovea_lum, gaze_x, gaze_y.
+    fovea_lum is the luminance of a ~2° patch around the latest valid gaze."""
+
+    def __init__(self, processor, path):
+        super().__init__(daemon=True)
+        self.processor = processor
+        self.path = path
+        self.stop_event = threading.Event()
+        from PIL import ImageGrab  # noqa: F401  (fails here if Pillow is missing)
+        self._grab = ImageGrab.grab
+
+    def latest_gaze(self):
+        for _, x, y, valid, _ in reversed(list(self.processor.live_samples)):
+            if valid and x is not None and y is not None:
+                return x, y
+        return None, None
+
+    def run(self):
+        with open(self.path, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["epoch_ms", "screen_lum", "fovea_lum", "gaze_x", "gaze_y"])
+            n = 0
+            while not self.stop_event.is_set():
+                t0 = time.time()
+                try:
+                    img = self._grab()
+                    epoch_ms = round(time.time() * 1000, 1)
+                    screen = srgb_to_luminance(np.asarray(img.convert("RGB").resize(LUMINANCE_THUMB)))
+                    gx, gy = self.latest_gaze()
+                    fovea = ""
+                    if gx is not None and 0 <= gx <= 1 and 0 <= gy <= 1:
+                        w, h = img.size
+                        half = int(FOVEA_HALF_WIDTH * w)
+                        cx, cy = int(gx * w), int(gy * h)
+                        box = (max(cx - half, 0), max(cy - half, 0), min(cx + half, w), min(cy + half, h))
+                        if box[2] > box[0] and box[3] > box[1]:
+                            patch = img.crop(box).convert("RGB").resize((16, 16))
+                            fovea = round(srgb_to_luminance(np.asarray(patch)), 5)
+                    writer.writerow([epoch_ms, round(screen, 5), fovea,
+                                     "" if gx is None else round(gx, 4), "" if gy is None else round(gy, 4)])
+                    n += 1
+                    if n % 20 == 0:
+                        f.flush()
+                except Exception as e:  # keep the tracker running whatever happens here
+                    self.processor.logger.warning(f"Luminance sample failed: {e}")
+                    time.sleep(1.0)
+                self.stop_event.wait(max(0.0, LUMINANCE_INTERVAL - (time.time() - t0)))
+
+
 # ——— GAZEPOINT OPENGAZEAPI CONNECTION —————————————————————
 class GazepointConnection:
     """
@@ -86,6 +160,8 @@ class GazepointConnection:
         self.sock = None
         self.connected = False
         self._buffer = ""
+        # Latest <ACK ID="CALIBRATE_RESULT_SUMMARY" …/> from Gazepoint Control
+        self.calibration_summary = None
 
     def connect(self):
         """Establish TCP connection to Gazepoint Control."""
@@ -146,6 +222,17 @@ class GazepointConnection:
         except Exception:
             return records
 
+        # Calibration summary answers (requested once after connecting)
+        for ack in re.finditer(r'<ACK\s+ID="CALIBRATE_RESULT_SUMMARY"([^/]*?)/>', self._buffer):
+            summary = {}
+            for attr_match in re.finditer(r'(\w+)="([^"]*)"', ack.group(1)):
+                try:
+                    summary[attr_match.group(1)] = float(attr_match.group(2))
+                except ValueError:
+                    summary[attr_match.group(1)] = attr_match.group(2)
+            self.calibration_summary = summary
+        self._buffer = re.sub(r'<ACK\s+ID="CALIBRATE_RESULT_SUMMARY"[^/]*?/>', '', self._buffer)
+
         # Split buffer into complete XML-like lines
         while True:
             # Find a complete REC tag
@@ -194,6 +281,9 @@ class EyeTrackerProcessor:
         self.log_file = os.path.join(output_dir, "eyetracker.log")
         self.eye_data_file = os.path.join(output_dir, "eye_data.json")
         self.baseline_file = os.path.join(output_dir, "eye_baseline.json")
+        # Small file rewritten every LIVE_INTERVAL: the last LIVE_HISTORY seconds of
+        # gaze samples plus the latest window. The shop polls it for gaze-on-AOI.
+        self.live_file = os.path.join(output_dir, "eye_live.json")
 
         # Create directory
         os.makedirs(output_dir, exist_ok=True)
@@ -236,6 +326,18 @@ class EyeTrackerProcessor:
         self.fixations = deque(maxlen=5000)       # (timestamp, x, y, duration)
         self.blinks = deque(maxlen=1000)           # timestamps of blink events
         self.gaze_points = deque(maxlen=5000)      # (timestamp, x, y)
+        # Every sample received: (timestamp, pupil_valid, gaze_valid, in_blink).
+        # Used for the validity gate and for the time base of the blink rate.
+        self.sample_log = deque(maxlen=20000)
+        # Recent samples for eye_live.json: (epoch_ms, x, y, gaze_valid, pupil_mm|None)
+        self.live_samples = deque(maxlen=int(SAMPLE_RATE_HZ * LIVE_HISTORY * 2))
+        self.last_live_write = 0.0
+        self.latest_window = None
+        self.entries = []
+        # GP3 clock → epoch: offset fixed at the first sample, reset if TIME restarts
+        self.gp_time_offset = None
+        self.last_gp_time = None
+        self.last_blink_id = 0
 
         # LSL stream: 6 channels
         self.stream_info = StreamInfo(
@@ -273,30 +375,66 @@ class EyeTrackerProcessor:
     def reset_json_file(self):
         """Reset the JSON file with an empty structure for a new session."""
         data = {"entries": [], "current_sequence": 0}
+        self.entries = []
         with open(self.eye_data_file, "w") as f:
             json.dump(data, f, indent=2)
         self.logger.info(f"Reset eye data file at {self.eye_data_file}")
 
-    def save_to_json(self, data_entry):
-        """Save a new entry to the JSON file."""
-        try:
-            with open(self.eye_data_file, "r") as f:
-                file_data = json.load(f)
+    def _write_atomic(self, path, payload):
+        """Write JSON via a temp file + rename, so readers never see half a file.
+        On Windows the rename fails while a reader has the file open; retry briefly."""
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(payload, f, separators=(",", ":"))
+        for _ in range(5):
+            try:
+                os.replace(tmp, path)
+                return True
+            except PermissionError:
+                time.sleep(0.01)
+        return False
 
+    def save_to_json(self, data_entry):
+        """Append an entry and rewrite eye_data.json (kept in memory: windows now
+        arrive every second, so re-reading the growing file each time is avoided)."""
+        try:
             self.current_sequence += 1
             data_entry["sequence_number"] = self.current_sequence
-
-            file_data["entries"].append(data_entry)
-            file_data["current_sequence"] = self.current_sequence
-
-            with open(self.eye_data_file, "w") as f:
-                json.dump(file_data, f, indent=2)
-
-            self.logger.info(f"Saved entry #{self.current_sequence} to eye data file")
-            return True
+            self.entries.append(data_entry)
+            ok = self._write_atomic(
+                self.eye_data_file,
+                {"entries": self.entries, "current_sequence": self.current_sequence},
+            )
+            if not ok:
+                self.logger.warning("eye_data.json busy; will be rewritten with the next window")
+            return ok
         except Exception as e:
             self.logger.error(f"Error saving to eye data file: {e}")
             return False
+
+    def write_live_file(self, force=False):
+        """Last LIVE_HISTORY s of samples + latest window, for the shop's gaze rules."""
+        now = time.time()
+        if not force and now - self.last_live_write < LIVE_INTERVAL:
+            return
+        self.last_live_write = now
+        cutoff_ms = (now - LIVE_HISTORY) * 1000
+        samples = [list(s) for s in self.live_samples if s[0] >= cutoff_ms]
+        expected = SAMPLE_RATE_HZ * LIVE_HISTORY
+        gaze_valid = sum(1 for s in samples if s[3])
+        payload = {
+            "epoch_ms": round(now * 1000),
+            "participant": self.participant,
+            "fields": ["epoch_ms", "x", "y", "gaze_valid", "pupil_mm"],
+            "samples": samples,
+            "gaze_valid_fraction": round(gaze_valid / max(expected, len(samples)), 3) if samples else 0.0,
+            "monitoring": self.monitoring_mode,
+            "latest_window": self.latest_window,
+        }
+        try:
+            self._write_atomic(self.live_file, payload)
+        except Exception as e:
+            self.logger.error(f"Error writing live file: {e}")
 
     def update_aoi_definitions(self, aoi_data):
         """Update AOI definitions from the frontend."""
@@ -350,6 +488,9 @@ class EyeTrackerProcessor:
                 # Enable the data streams we need
                 self.gp_conn.enable_data_streams()
                 self.logger.info("Data streams enabled (fixation, pupil, blink, time)")
+                # Ask for the result of the calibration run in Gazepoint Control
+                # (average error in pixels and number of valid points; audit D9).
+                self.gp_conn.send_command('<GET ID="CALIBRATE_RESULT_SUMMARY" />')
                 return True
 
             except ConnectionError as e:
@@ -366,11 +507,18 @@ class EyeTrackerProcessor:
 
     def process_record(self, rec):
         """Process a single REC data packet from Gazepoint Control."""
-        # IMPORTANT: Use system time, NOT GP3's TIME field.
-        # GP3 TIME is seconds-since-tracking-started (e.g. 0.016),
-        # but our window/baseline logic uses time.time() (Unix epoch).
-        # Mixing the two causes all timestamp filters to fail.
-        timestamp = time.time()
+        # Timestamp = GP3 TIME (when the sample was taken) mapped to the epoch
+        # clock with an offset fixed at the first sample. Using the time the
+        # socket was read (as before) shifts samples by the read latency and
+        # bunches them together when reads are delayed.
+        gp_time = rec.get("TIME")
+        if isinstance(gp_time, float):
+            if self.gp_time_offset is None or (self.last_gp_time is not None and gp_time < self.last_gp_time):
+                self.gp_time_offset = time.time() - gp_time
+            self.last_gp_time = gp_time
+            timestamp = self.gp_time_offset + gp_time
+        else:
+            timestamp = time.time()
 
         if self.session_start_time is None:
             self.session_start_time = timestamp
@@ -388,20 +536,13 @@ class EyeTrackerProcessor:
             self.logger.info(f"[DIAG] Pupil-related fields: {pupil_fields}")
 
         # ── Pupil data ──────────────────────────────────────
-        # Field priority: LPMM (mm, from ENABLE_SEND_PUPILMM) > LPD (pixels) > LPS (scale)
-        # Validity:       LPMMV for LPMM data, LPV for LPD/LPS data
+        # Millimetres only (LPMM/RPMM with their own validity flags). There is
+        # deliberately no fallback to LPD (pixels) or LPS (scale): mixing units
+        # in one window or against a mm baseline produces meaningless changes.
         lpmm = rec.get("LPMM", 0)
         rpmm = rec.get("RPMM", 0)
         lpmmv = rec.get("LPMMV", 0)
         rpmmv = rec.get("RPMMV", 0)
-
-        # If mm data not available, fall back to pixel-based diameter
-        if not lpmm:
-            lpmm = rec.get("LPD", 0) or rec.get("LPS", 0)
-            lpmmv = rec.get("LPV", 0)  # use LPV validity for pixel data
-        if not rpmm:
-            rpmm = rec.get("RPD", 0) or rec.get("RPS", 0)
-            rpmmv = rec.get("RPV", 0)
 
         if lpmmv and lpmm and lpmm > 0:
             self.pupil_left_mm.append((timestamp, lpmm))
@@ -425,11 +566,28 @@ class EyeTrackerProcessor:
             lpmm or "", rpmm or "", lpmmv, rpmmv, rec.get("BKID", 0), "",
         ])
 
-        # Blink data
-        bkid = rec.get("BKID", 0)
-        bkpmin = rec.get("BKPMIN", 0)      # blinks per minute
-        if bkid and bkid > 0:
+        # Blink data: BKID is the blink's ID on every sample of that blink and
+        # 0 otherwise, so a blink is counted once, when a new ID first appears.
+        bkid = rec.get("BKID", 0) or 0
+        if bkid > 0 and bkid != self.last_blink_id:
             self.blinks.append(timestamp)
+            self.last_blink_id = bkid
+
+        pupil_valid = bool((lpmmv and lpmm and lpmm > 0) or (rpmmv and rpmm and rpmm > 0))
+        gaze_valid = bool(fpogx is not None and fpogy is not None and fpogv)
+        self.sample_log.append((timestamp, pupil_valid, gaze_valid, bkid > 0))
+
+        pupil_now = None
+        if pupil_valid:
+            vals = [v for v, ok in ((lpmm, lpmmv), (rpmm, rpmmv)) if ok and v and v > 0]
+            pupil_now = round(float(np.mean(vals)), 3)
+        self.live_samples.append((
+            round(timestamp * 1000),
+            round(float(fpogx), 4) if fpogx is not None else None,
+            round(float(fpogy), 4) if fpogy is not None else None,
+            1 if gaze_valid else 0,
+            pupil_now,
+        ))
 
     def write_raw_row(self, row):
         with self._raw_lock:
@@ -469,9 +627,15 @@ class EyeTrackerProcessor:
         fix_durations = [d for _, _, _, d in self.fixations if d > 0]
         avg_fix_dur = float(np.mean(fix_durations)) if fix_durations else 0.25
 
-        # Baseline blink rate (blinks per minute)
-        elapsed = max(1, time.time() - self.session_start_time)
-        blink_rate = len(self.blinks) / (elapsed / 60.0)
+        # Baseline blink rate (blinks per minute) over the time the eyes were
+        # actually tracked (valid samples + blink samples), not wall-clock time.
+        tracked = sum(1 for _, pv, gv, bk in self.sample_log if pv or gv or bk)
+        tracked_s = max(1.0, tracked / SAMPLE_RATE_HZ)
+        blink_rate = len(self.blinks) / (tracked_s / 60.0)
+        n_samples = len(self.sample_log)
+        valid_fraction = (
+            sum(1 for _, pv, _, _ in self.sample_log if pv) / max(n_samples, 1)
+        )
 
         self.baseline_metrics = {
             "pupil_left_mm": avg_left,
@@ -479,6 +643,7 @@ class EyeTrackerProcessor:
             "pupil_avg_mm": avg_pupil,
             "fixation_duration_s": avg_fix_dur,
             "blink_rate_per_min": blink_rate,
+            "pupil_valid_fraction": round(valid_fraction, 3),
         }
 
         b = self.baseline_metrics
@@ -570,12 +735,16 @@ class EyeTrackerProcessor:
         Detect sustained elevated cognitive load with weighted accumulation.
         Mirrors watch.py's evaluate_stress_elevated logic.
         """
+        # Increments were tuned for one window every 5 s; scale for the 1 s step.
+        k = WINDOW_STEP / WINDOW_DURATION
+        if level == "Invalid":
+            return self.cognitive_load_streak >= 4.0  # unknown: leave the streak as it is
         if level == "High":
-            self.cognitive_load_streak += 1.5
+            self.cognitive_load_streak += 1.5 * k
         elif level == "Moderate":
-            self.cognitive_load_streak += 0.7
+            self.cognitive_load_streak += 0.7 * k
         else:
-            self.cognitive_load_streak = max(0, self.cognitive_load_streak - 0.5)
+            self.cognitive_load_streak = max(0, self.cognitive_load_streak - 0.5 * k)
 
         return self.cognitive_load_streak >= 4.0
 
@@ -619,27 +788,51 @@ class EyeTrackerProcessor:
             for (x1, y1), (x2, y2) in zip(window_gaze, window_gaze[1:])
         ]
         saccades = [j for j in jumps if j > SACCADE_MIN_JUMP]
-        saccade_rate = len(saccades) / WINDOW_DURATION
+        saccade_rate = len(saccades) / WINDOW_DURATION  # per second of window
         mean_saccade_amplitude = float(np.mean(saccades)) if saccades else 0.0
         gaze_dispersion = (
             float(np.sqrt(np.var([x for x, _ in window_gaze]) + np.var([y for _, y in window_gaze])))
             if len(window_gaze) > 1 else 0.0
         )
 
+        # ── Validity gate ────────────────────
+        # Fraction of the samples a 60 Hz tracker should have delivered in this
+        # window that carry a valid pupil. Lost tracking used to give pupil and
+        # fixation changes of -100% and a blink rate of 0, which the formula
+        # turned into exactly 0.15 ("low load"). Below MIN_VALID_FRACTION the
+        # window is "Invalid" and gets no score at all.
+        win_samples = [s for s in self.sample_log if s[0] >= window_start]
+        expected = SAMPLE_RATE_HZ * WINDOW_DURATION
+        pupil_valid_n = sum(1 for s in win_samples if s[1])
+        gaze_valid_n = sum(1 for s in win_samples if s[2])
+        tracked_n = sum(1 for s in win_samples if s[1] or s[2] or s[3])
+        denom = max(expected, len(win_samples))
+        valid_fraction = pupil_valid_n / denom
+        gaze_valid_fraction = gaze_valid_n / denom
+        window_valid = valid_fraction >= MIN_VALID_FRACTION and bool(left_vals or right_vals)
+
         # ── Blink metrics ────────────────────
+        # Rate over the time the eyes were tracked, not the whole window.
         window_blinks = [t for t in self.blinks if t >= window_start]
-        blink_rate = len(window_blinks) / (WINDOW_DURATION / 60.0)
+        tracked_s = tracked_n / SAMPLE_RATE_HZ
+        blink_rate = len(window_blinks) / (tracked_s / 60.0) if tracked_s > 0 else 0.0
         baseline_blink = self.baseline_metrics.get("blink_rate_per_min", 1)
         blink_change_pct = 100 * (blink_rate - baseline_blink) / baseline_blink if baseline_blink else 0
+        if not fix_durations:
+            fix_dur_change_pct = 0.0  # no fixation in the window: no evidence either way
 
         # ── Cognitive load ───────────────────
-        cognitive_load = self.calculate_cognitive_load(
-            pupil_change_pct, fix_dur_change_pct, blink_change_pct
-        )
-        level = (
-            "High" if cognitive_load > 0.7
-            else ("Moderate" if cognitive_load > 0.4 else "Low")
-        )
+        if window_valid:
+            cognitive_load = self.calculate_cognitive_load(
+                pupil_change_pct, fix_dur_change_pct, blink_change_pct
+            )
+            level = (
+                "High" if cognitive_load > 0.7
+                else ("Moderate" if cognitive_load > 0.4 else "Low")
+            )
+        else:
+            cognitive_load = None
+            level = "Invalid"
         elevated = self.evaluate_cognitive_load_elevated(level)
 
         # ── AOI hits in this window ──────────
@@ -651,8 +844,10 @@ class EyeTrackerProcessor:
                     aoi_hits[aoi_id] = aoi_hits.get(aoi_id, 0) + count
 
         self.logger.info(
-            f"Window → cognitive_load={level} (score={cognitive_load:.3f}, "
-            f"pupil_change={pupil_change_pct:+.1f}%, streak={self.cognitive_load_streak:.1f})"
+            f"Window → cognitive_load={level} "
+            f"(score={'n/a' if cognitive_load is None else f'{cognitive_load:.3f}'}, "
+            f"valid={valid_fraction:.0%}, pupil_change={pupil_change_pct:+.1f}%, "
+            f"streak={self.cognitive_load_streak:.1f})"
             + (" !!! ELEVATED !!!" if elevated else "")
         )
 
@@ -660,17 +855,22 @@ class EyeTrackerProcessor:
         self.lsl_outlet.push_sample([
             avg_left, avg_right, avg_pupil,
             avg_gaze_x, avg_gaze_y,
-            cognitive_load,
+            cognitive_load if cognitive_load is not None else float("nan"),
         ])
 
         # ── Save to JSON ─────────────────────
         timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         entry = {
             "timestamp": timestamp_str,  # local time, no zone — prefer epoch_ms
-            "epoch_ms": round(time.time() * 1000),
+            "epoch_ms": round(now * 1000),
+            "window_start_ms": round(window_start * 1000),
             "participant": self.participant,
             "eye_data": {
                 "is_baseline": False,
+                "valid": window_valid,
+                "pupil_valid_fraction": round(valid_fraction, 3),
+                "gaze_valid_fraction": round(gaze_valid_fraction, 3),
+                "samples_received": len(win_samples),
                 "pupil_left_mm": round(avg_left, 3),
                 "pupil_right_mm": round(avg_right, 3),
                 "pupil_avg_mm": round(avg_pupil, 3),
@@ -692,9 +892,13 @@ class EyeTrackerProcessor:
             },
         }
         self.save_to_json(entry)
+        self.latest_window = entry
+        self.write_live_file(force=True)
 
         # ── Emit status for Node.js ──────────
         emit_status("window_processed", {
+            "valid": window_valid,
+            "pupil_valid_fraction": round(valid_fraction, 3),
             "cognitive_load_level": level,
             "cognitive_load_score": cognitive_load,
             "cognitive_load_elevated": elevated,
@@ -709,6 +913,8 @@ class EyeTrackerProcessor:
         })
 
     def get_interpretation(self, level, score, elevated):
+        if level == "Invalid":
+            return "Too little valid pupil data in this window (tracking lost); no load score."
         if elevated:
             return "Sustained high cognitive load detected — user may be struggling with a deceptive UI element."
         elif level == "High":
@@ -718,6 +924,8 @@ class EyeTrackerProcessor:
         return "Low cognitive load — pupil metrics near baseline."
 
     def get_feedback(self, level, score, elevated):
+        if level == "Invalid":
+            return "No load estimate: tracking lost."
         if elevated:
             return "Sustained elevated cognitive load detected. Intervention recommended."
         elif level == "High":
@@ -754,6 +962,15 @@ class EyeTrackerProcessor:
                 records = self.gp_conn.read_data()
                 for rec in records:
                     self.process_record(rec)
+                if self.gp_conn.calibration_summary is not None and not getattr(self, "_calibration_emitted", False):
+                    self._calibration_emitted = True
+                    cal = self.gp_conn.calibration_summary
+                    self.logger.info(f"Calibration summary from Gazepoint Control: {cal}")
+                    emit_status("calibration", {
+                        "average_error_px": cal.get("AVE_ERROR"),
+                        "valid_points": cal.get("VALID_POINTS"),
+                        "raw": cal,
+                    })
 
                 now = time.time()
 
@@ -777,10 +994,15 @@ class EyeTrackerProcessor:
                     self.baseline_complete
                     and self.monitoring_mode
                     and self.current_window_start
-                    and now - self.current_window_start >= WINDOW_DURATION
+                    and now - self.current_window_start >= WINDOW_STEP
+                    and self.session_start_time
+                    and now - self.session_start_time >= WINDOW_DURATION
                 ):
                     self.process_window()
                     self.current_window_start = now
+
+                if self.session_start_time:
+                    self.write_live_file()
 
                 # Small sleep to avoid busy-waiting
                 time.sleep(0.01)
@@ -800,6 +1022,8 @@ class EyeTrackerProcessor:
         with self._raw_lock:
             self._raw_file.flush()
             self._raw_file.close()
+        if getattr(self, "luminance", None):
+            self.luminance.stop_event.set()
         emit_status("stopped")
 
 
@@ -858,6 +1082,11 @@ def main():
         help="Length of the resting pupil baseline (Phase 0 uses 60)",
     )
     parser.add_argument(
+        "--no-luminance",
+        action="store_true",
+        help="Do not sample the screen luminance (it is logged by default; needs Pillow)",
+    )
+    parser.add_argument(
         "--fresh-baseline",
         action="store_true",
         help="Delete any baseline left by a previous participant and record a new one",
@@ -891,6 +1120,17 @@ def main():
         emit_status("start_failed")
         print("Failed to connect to Gazepoint Control. Make sure it is running and the GP3 is calibrated.")
         sys.exit(1)
+
+    proc.luminance = None
+    if not args.no_luminance:
+        lum_path = proc.raw_file_path.replace(".csv", "_luminance.csv")
+        try:
+            proc.luminance = LuminanceSampler(proc, lum_path)
+            proc.luminance.start()
+            emit_status("luminance", {"ok": True, "file": os.path.basename(lum_path)})
+        except Exception as e:
+            proc.logger.warning(f"Screen luminance not recorded: {e}")
+            emit_status("luminance", {"ok": False, "error": str(e)})
 
     emit_status("device_ready", {"baseline_complete": proc.baseline_complete})
 

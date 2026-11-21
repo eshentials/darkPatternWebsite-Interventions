@@ -7,6 +7,7 @@ import { useIntervention } from '../context/InterventionContext';
 import { products, getCategories } from '../data/products';
 import { getProductPatterns, meetsTask1Criteria } from '../data/interventionConfig';
 import tasksData from '../data/tasks.json';
+import { getStudyFlag, isStudyMode, setStudyFlag } from '../lib/study';
 import TaskSelfReportModal from './TaskSelfReportModal';
 import TaskReminder from './TaskReminder';
 
@@ -37,22 +38,12 @@ const Header = () => {
   const [taskStates, setTaskStates] = useState(DEFAULT_TASK_STATES);
   const [activeModal, setActiveModal] = useState(null); // null | 'task1' | 'task2' | 'task3'
   const [taskSubmitting, setTaskSubmitting] = useState(false);
-  const [taskFormPopup, setTaskFormPopup] = useState(null);
-  const [showLikertBanner, setShowLikertBanner] = useState(false);
 
   const TASK_CONFIG = {
     task1: { label: '1', data: tasksData.Task1, startCol: 'C1_T1_TIMESTAMP START', endCol: 'C1_T1_END TIMESTAMP', stateKey: 't1' },
     task2: { label: '2', data: tasksData.Task2, startCol: 'C1_T2_START TIMESTAMP',  endCol: 'C1_T2_END TIMESTAMP',   stateKey: 't2' },
     task3: { label: '3', data: tasksData.Task3, startCol: 'C1_T3_START TIMESTAMP',  endCol: 'C1_T3_END TIMESTAMP',   stateKey: 't3' },
   };
-  const TASK_FORM_LINKS = {
-    task1: 'https://forms.office.com/Pages/ResponsePage.aspx?id=M4x5RUMbAUy_PtjWVdM4nHZQ00yytJ1Lk-Pv6HilT79UOEJVUlVZREVQSkk4TExBMVZZSzNMNk8wWi4u',
-    task2: 'https://forms.office.com/r/SiKNEgRZCU',
-    task3: 'https://forms.office.com/r/0VaMhaLgtv',
-  };
-  /** Shown after Task 3 completion, in addition to the main Task 3 form link. */
-  const TASK3_LIKERT_FORM_URL =
-    'https://forms.office.com/pages/responsepage.aspx?id=M4x5RUMbAUy_PtjWVdM4nHZQ00yytJ1Lk-Pv6HilT79UQVZSTjJRUkZVSEE1MzBON05SVllYQVBGWC4u&route=shorturl';
 
   const hasLoggedInUser = Boolean(user && user.key !== undefined && user.key !== null);
   const taskSessionKey =
@@ -62,7 +53,6 @@ const Header = () => {
     if (!taskSessionKey) {
       setTaskStates(DEFAULT_TASK_STATES);
       setActiveModal(null);
-      setShowLikertBanner(false);
       return;
     }
 
@@ -138,10 +128,44 @@ const Header = () => {
     return { membership_status: membershipStatus };
   };
 
+  // ── Task gating (audit B9) ──────────────────────────────────────────────
+  // In a study session the shop is covered until a task is started, and a task
+  // can be ended only once its goal is met. A blocked End click is logged.
+  const [, setFlagTick] = useState(0);
+  useEffect(() => {
+    const onFlags = () => setFlagTick((t) => t + 1);
+    window.addEventListener('study-flags-changed', onFlags);
+    return () => window.removeEventListener('study-flags-changed', onFlags);
+  }, []);
+  const [endBlockedMsg, setEndBlockedMsg] = useState('');
+  const taskEndBlocker = (taskKey) => {
+    if (taskKey === 'task1') {
+      return cart.some((item) => item.category === 'Laptops') ? null : 'Add the product you chose to your cart first.';
+    }
+    if (taskKey === 'task2') {
+      return getStudyFlag('order_confirmed') ? null : 'Complete the checkout until your order is confirmed first.';
+    }
+    if (taskKey === 'task3') {
+      return membershipStatus === 'cancelled' ? null : 'Finish cancelling the membership first.';
+    }
+    return null;
+  };
+  const tryEndTask = (taskKey, proceed) => {
+    const reason = isStudyMode() ? taskEndBlocker(taskKey) : null;
+    if (reason) {
+      logEvent('TASK', 'task_marker', 'end_blocked', taskKey, { reason });
+      setEndBlockedMsg(reason);
+      setTimeout(() => setEndBlockedMsg(''), 5000);
+      return;
+    }
+    proceed();
+  };
+
   const handleStartTask = async (taskKey) => {
     if (!hasLoggedInUser) return;
     const cfg = TASK_CONFIG[taskKey];
     logEvent('TASK', 'task_marker', 'start', taskKey, { header_task: Number(cfg.label) });
+    if (taskKey === 'task2') setStudyFlag('order_confirmed', false);
     setTaskSubmitting(true);
     await updateDbField(cfg.startCol, new Date().toISOString());
     setTaskStates((prev) => ({ ...prev, [cfg.stateKey]: 'running' }));
@@ -159,18 +183,9 @@ const Header = () => {
     });
     await updateDbField(cfg.endCol, new Date().toISOString());
     setTaskStates((prev) => ({ ...prev, [cfg.stateKey]: 'done' }));
-    const formUrl = TASK_FORM_LINKS[taskKey];
-    if (formUrl) {
-      window.open(formUrl, '_blank', 'noopener,noreferrer');
-      setTaskFormPopup({
-        taskLabel: cfg.label,
-        url: formUrl,
-      });
-    }
-    if (taskKey === 'task3') {
-      window.open(TASK3_LIKERT_FORM_URL, '_blank', 'noopener,noreferrer');
-      setShowLikertBanner(true);
-    }
+    // The per-task Microsoft Forms were removed (18 Nov 2026): they asked for
+    // the participant's name, could not be linked to the study ID, left
+    // fullscreen, and repeated the runner's NASA-TLX after each shop.
   };
 
   // Search state
@@ -414,7 +429,7 @@ const Header = () => {
                 </button>
               )}
               {hasLoggedInUser && activeTaskButton === 'end1' && (
-                <button type="button" onClick={() => setSelfReportOpen(true)}
+                <button type="button" onClick={() => tryEndTask('task1', () => setSelfReportOpen(true))}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   End Task 1
                 </button>
@@ -426,7 +441,7 @@ const Header = () => {
                 </button>
               )}
               {hasLoggedInUser && activeTaskButton === 'end2' && (
-                <button type="button" onClick={() => handleEndTask('task2')}
+                <button type="button" onClick={() => tryEndTask('task2', () => handleEndTask('task2'))}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   End Task 2
                 </button>
@@ -438,7 +453,7 @@ const Header = () => {
                 </button>
               )}
               {hasLoggedInUser && activeTaskButton === 'end3' && (
-                <button type="button" onClick={() => handleEndTask('task3')}
+                <button type="button" onClick={() => tryEndTask('task3', () => handleEndTask('task3'))}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition shrink-0">
                   End Task 3
                 </button>
@@ -632,6 +647,43 @@ const Header = () => {
         </div>
       )}
 
+      {hasLoggedInUser && isStudyMode() && !activeModal && !selfReportOpen
+        && ['start1', 'start2', 'start3', 'done'].includes(activeTaskButton) && (
+        <div className="fixed inset-0 z-[60] bg-white/95 flex items-center justify-center p-4" data-aoi-id="task-lock">
+          <div className="max-w-md text-center">
+            {activeTaskButton === 'done' ? (
+              <p className="text-lg font-semibold text-textMain">All three tasks are done. Please tell the experimenter.</p>
+            ) : (
+              <>
+                <p className="text-lg font-semibold text-textMain mb-4">
+                  Click below to read Task {activeTaskButton.slice(-1)}.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Gaze is mapped to screen positions, so the shop must fill the
+                    // screen. A click is a user gesture, so fullscreen is allowed here.
+                    if (!document.fullscreenElement) {
+                      document.documentElement.requestFullscreen?.().catch(() => {});
+                    }
+                    setActiveModal(`task${activeTaskButton.slice(-1)}`);
+                  }}
+                  className="px-5 py-2.5 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition"
+                >
+                  Start Task {activeTaskButton.slice(-1)}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {endBlockedMsg && (
+        <div role="status" className="fixed top-20 left-1/2 -translate-x-1/2 z-[65] rounded-lg bg-textMain px-4 py-3 text-sm text-white shadow-lg">
+          {endBlockedMsg}
+        </div>
+      )}
+
       {selfReportOpen && (
         <TaskSelfReportModal
           onAnswer={(answer) => {
@@ -642,82 +694,6 @@ const Header = () => {
         />
       )}
 
-      {taskFormPopup && (
-        <div className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
-            <div className="mb-4">
-              <h2 className="text-xl font-semibold text-textMain">
-                Task {taskFormPopup.taskLabel} Completed
-              </h2>
-              <p className="text-sm text-textBody mt-2">
-                The follow-up form for this task has been opened in a new tab. If it did not open, use the button below.
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-3">
-              <a
-                href={taskFormPopup.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-5 py-2.5 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition text-center"
-              >
-                Open Task {taskFormPopup.taskLabel} Form
-              </a>
-              {taskFormPopup.taskLabel === '3' && (
-                <a
-                  href={TASK3_LIKERT_FORM_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-5 py-2.5 rounded-lg text-sm font-medium text-white bg-textMain hover:opacity-90 transition text-center"
-                >
-                  Open Likert questionnaire
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => setTaskFormPopup(null)}
-                className="px-5 py-2.5 rounded-lg text-sm font-medium border border-borderSoft text-textBody hover:bg-bgAlt transition"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showLikertBanner && (
-        <div
-          role="region"
-          aria-label="Likert questionnaire"
-          className="fixed bottom-0 left-0 right-0 z-[90] border-t border-borderSoft bg-white shadow-[0_-4px_24px_rgba(0,0,0,0.12)] px-4 py-4"
-        >
-          <div className="site-container flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-textMain">Likert questionnaire</p>
-              <p className="text-sm text-textBody mt-1">
-                Please complete the short Likert-scale questionnaire. It should have opened in a new tab; if not, use the button.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <a
-                href={TASK3_LIKERT_FORM_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary hover:bg-primaryHover transition"
-              >
-                Open questionnaire
-              </a>
-              <button
-                type="button"
-                onClick={() => setShowLikertBanner(false)}
-                className="px-4 py-2 rounded-lg text-sm font-medium border border-borderSoft text-textBody hover:bg-bgAlt transition"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };
