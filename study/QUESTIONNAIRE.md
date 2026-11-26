@@ -19,7 +19,7 @@ Age, gender and role are asked at login and stored in the session, not in `Unifi
 
 ## After each shop (Phases 1–3)
 
-A **raw NASA-TLX** (six 0–100 sliders in steps of 5, starting blank; raw TLX = the unweighted mean; performance runs from perfect = 0 to failure = 100) and "Overall, how satisfied are you with shopping on [site]?" (1–7). Saved to `sessions/<pid>/site_ratings.json` (Schmutz et al., 2009; see `LITERATURE.md`).
+A **raw NASA-TLX** (six 5-point Likert items, 1–5, none preselected; raw TLX = the unweighted mean, 1–5; performance runs from perfect = 1 to failure = 5) and "Overall, how satisfied are you with shopping on [site]?" (1–7). Saved to `sessions/<pid>/site_ratings.json` (Schmutz et al., 2009; see `LITERATURE.md`).
 
 ## Phase 4 questionnaire
 

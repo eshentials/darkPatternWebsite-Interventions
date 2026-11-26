@@ -57,7 +57,7 @@ Four papers inform how cognitive load and gaze are measured. Each section covers
 
 | What | Where |
 |---|---|
-| Raw NASA-TLX (6 subscales, 0–100) **after each site** rather than once at the end, plus "Overall, how satisfied are you with shopping on [site]?" (1–7) | Runner: `collectSiteRatings()` in `public/app.js`; saved to `sessions/<pid>/site_ratings.json` |
+| Raw NASA-TLX (6 subscales, 5-point Likert 1–5; the original uses 0–100) **after each site** rather than once at the end, plus "Overall, how satisfied are you with shopping on [site]?" (1–7) | Runner: `collectSiteRatings()` in `public/app.js`; saved to `sessions/<pid>/site_ratings.json` |
 | Task completion times per site and task, from the Start/End Task markers | `build_exposures.py` → `task_times()`; `Task{k}_Time_P{n}_s` |
 | Exploratory replication: TLX by site, TLX vs time (+), TLX vs satisfaction (−) | `analyze.py` → `exploratory_literature()` |
 | In this design the TLX also checks whether Adaptive feels more demanding than none (`TLX_P2` by arm) | `participants_wide.csv` |

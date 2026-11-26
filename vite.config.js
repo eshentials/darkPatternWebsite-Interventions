@@ -232,12 +232,31 @@ const parseCsvLine = (line) => {
   return out;
 };
 
+// Write to a temp file and rename it over the target, so another shop's server
+// reading UnifiedDatabase.csv never sees it half-written. Plain writeFile
+// truncates first; a shop that read the file in that moment saw it empty and
+// rewrote it as a bare header, wiping every login row (23 Nov 2026).
+const writeFileAtomic = async (filePath, content) => {
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
+  await fs.writeFile(tmpPath, content, 'utf8');
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await fs.rename(tmpPath, filePath);
+      return;
+    } catch (err) {
+      // Windows refuses the rename while another process has the file open.
+      if (attempt >= 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+};
+
 const writeCsvRows = async (filePath, headers, rows) => {
   const lines = [headers.join(',')];
   rows.forEach((row) => {
     lines.push(headers.map((_, index) => csvEscape(row[index] ?? '')).join(','));
   });
-  await fs.writeFile(filePath, `${lines.join('\n')}\n`, 'utf8');
+  await writeFileAtomic(filePath, `${lines.join('\n')}\n`);
 };
 
 const toBooleanString = (value) => (value ? 'True' : 'False');
@@ -301,7 +320,7 @@ const ensureDatabaseCsvHasHeader = async () => {
     ];
 
     if (!databaseCsvContent.trim()) {
-      await fs.writeFile(DATABASE_PATH, `${expectedHeaders.join(',')}\n`, 'utf8');
+      await writeFileAtomic(DATABASE_PATH, `${expectedHeaders.join(',')}\n`);
       return { databaseCsvContent: `${expectedHeaders.join(',')}\n`, dbHeaders: expectedHeaders };
     }
 

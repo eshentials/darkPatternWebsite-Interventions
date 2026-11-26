@@ -454,37 +454,21 @@ const collectSiteRatings = (phase, p) => new Promise((resolve) => {
     <h1>About the ${name} website</h1>
     <p class="hint">Think only about the website you just used.</p>
     ${TLX.map(([key, title, question, left, right]) => `
-      <fieldset class="slider-row untouched" data-slider="${key}">
+      <fieldset>
         <legend>${title} — ${question}</legend>
-        <input type="range" min="0" max="100" step="5" value="50" aria-label="${title}" />
-        <input type="hidden" name="${key}" value="" />
-        <div class="slider-ends"><span>${left}</span><span>${right}</span></div>
+        ${scale(key, 5, left, right)}
       </fieldset>`).join('')}
-    <p class="error" id="tlx-missing"></p>
     <fieldset>
       <legend>Overall, how satisfied are you with shopping on ${name}?</legend>
       ${scale('satisfaction', 7, 'Very dissatisfied', 'Very satisfied')}
     </fieldset>
     <button type="submit">Continue</button>`;
-  // Sliders start without a value (the thumb is hidden) and count as answered
-  // only after the participant moves or clicks them (audit B12: P001 left 17 of
-  // 18 sliders on the old default of 50).
-  form.querySelectorAll('[data-slider]').forEach((row) => {
-    const range = row.querySelector('input[type=range]');
-    const hidden = row.querySelector('input[type=hidden]');
-    const mark = () => { hidden.value = range.value; row.classList.remove('untouched'); };
-    range.addEventListener('input', mark);
-    range.addEventListener('pointerdown', mark);
-  });
+  // TLX items are 5-point Likert radios (1–5) with no default, so each must be
+  // picked (audit B12: P001 left 17 of 18 old sliders on the default of 50).
   show('screen-site-ratings');
   window.scrollTo(0, 0);
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const missing = [...form.querySelectorAll('[data-slider].untouched legend')].map((l) => l.textContent.split(' — ')[0]);
-    if (missing.length) {
-      $('tlx-missing').textContent = `Please answer: ${missing.join(', ')}`;
-      return;
-    }
     const data = Object.fromEntries(new FormData(form).entries());
     await api('POST', '/api/site-ratings', { phase, site: p.site, ...data });
     hide('screen-site-ratings');

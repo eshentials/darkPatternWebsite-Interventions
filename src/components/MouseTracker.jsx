@@ -212,7 +212,13 @@ const MouseTracker = () => {
         competitors = [...document.querySelectorAll(`[data-option-role="${other}"]`)].map(pageRect);
       }
       const { node, ...meta } = info ?? {}; // eslint-disable-line no-unused-vars
-      log('mouse_decision', info?.aoi_id ?? (target.id || target.textContent?.trim().slice(0, 40) || null), {
+      // Everything is measured now, but the event is written on the next tick.
+      // Logging updates React state; done inside this capture listener, React
+      // re-rendered before the click reached its target and reset controlled
+      // checkboxes, so a real mouse click could not tick them (found in the
+      // simulated session, 18 Nov 2026: the membership-terms box never ticked).
+      const pageAtClick = page();
+      const decision = {
         ...meta,
         clicked_option_role: role ?? null,
         pointer_type: pointerType,
@@ -220,7 +226,9 @@ const MouseTracker = () => {
         viewport_w: window.innerWidth,
         viewport_h: window.innerHeight,
         ...analyseReach(samples, t, competitors),
-      });
+      };
+      const decisionId = info?.aoi_id ?? (target.id || target.textContent?.trim().slice(0, 40) || null);
+      setTimeout(() => logRef.current('MOUSE', 'mouse_decision', null, decisionId, { page: pageAtClick, ...decision }), 0);
     };
 
     const onScroll = () => { win.scrolls += 1; };
